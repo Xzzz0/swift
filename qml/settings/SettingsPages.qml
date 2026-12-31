@@ -201,6 +201,31 @@ Item {
             }
 
             ContentSection {
+                visible: Qt.platform.os === "linux"
+                title: qsTr("Speakers")
+                symbol: "speaker_group"
+
+                ConfigSwitch {
+                    text: qsTr("Play on every speaker at once")
+                    checked: Settings.allSpeakers
+                    onToggledTo: (checked) => Settings.allSpeakers = checked
+                }
+                ConfigSlider {
+                    text: qsTr("Wired speakers later by")
+                    enabled: Settings.allSpeakers
+                    from: -300
+                    to: 300
+                    stepSize: 5
+                    value: Settings.speakerOffsetMs
+                    valueText: (Settings.speakerOffsetMs > 0 ? "+" : "") + Settings.speakerOffsetMs + qsTr(" ms")
+                    onMoved: (value) => Settings.speakerOffsetMs = Math.round(value / 5) * 5
+                }
+                NoteText {
+                    text: qsTr("the line out and a bluetooth box play together. bluetooth lags behind a cable, so the cable waits for it; if they still echo, move the slider until they sound as one. a scheduled start allows for the wait.")
+                }
+            }
+
+            ContentSection {
                 title: qsTr("Sleep Timer")
                 symbol: "bedtime"
 

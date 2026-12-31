@@ -7,6 +7,7 @@
 #include "app/Translations.h"
 #include "artwork/ArtworkCache.h"
 #include "audio/AudioShaping.h"
+#include "audio/SpeakerGroup.h"
 #include "core/RustCore.h"
 #include "library/LibraryStore.h"
 #include "library/LocalLibrary.h"
@@ -409,6 +410,8 @@ int main(int argc, char *argv[])
     PlayerStyle playerStyle(&player, &theme, &artwork);
     JamSession jam(&session);
     SpectrumSource spectrum(&core, &player);
+    SpeakerGroup speakers(&settings);
+    player.setOutputDelay([&speakers] { return speakers.delayMs(); });
 
     QObject::connect(&instance, &SingleInstance::commandReceived, &app, &AppController::handleCommand);
     instance.listen();
@@ -426,8 +429,14 @@ int main(int argc, char *argv[])
 #endif
 #if defined(SWIFT_DESKTOP_INTEGRATION) && defined(SWIFT_HAS_DBUS) && defined(Q_OS_LINUX)
     AudioDeviceMonitor devices;
-    QObject::connect(&devices, &AudioDeviceMonitor::outputLost, &player, &PlaybackController::invalidateAudioOutput);
+    // swift plays on every speaker then, not on the default that went away
+    QObject::connect(&devices, &AudioDeviceMonitor::outputLost, &player, [&] {
+        if (!speakers.isActive()) {
+            player.invalidateAudioOutput();
+        }
+    });
     QObject::connect(&devices, &AudioDeviceMonitor::outputArrived, &mpris, &Mpris::noteOutputArrived);
+    QObject::connect(&devices, &AudioDeviceMonitor::outputArrived, &speakers, &SpeakerGroup::speakersChanged);
 #endif
 
     QQmlApplicationEngine engine;

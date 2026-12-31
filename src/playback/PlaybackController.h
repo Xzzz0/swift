@@ -13,6 +13,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include <limits>
+#include <functional>
 #include <optional>
 
 class QQmlEngine;
@@ -210,6 +211,9 @@ public:
     /// the song just started is the scheduled one: the time it takes to load
     /// is skipped once it sounds. called by whoever answers scheduledStartDue
     void alignToScheduledStart();
+    /// how much later than usual what is played now sounds (every speaker
+    /// waiting for a bluetooth box): a scheduled start is put that much ahead
+    void setOutputDelay(std::function<int()> delayMs) { m_outputDelay = std::move(delayMs); }
 
     /// the system took the audio device away. stop, and rebuild the output
     /// only when someone presses play again.
@@ -368,6 +372,7 @@ private:
     /// only for that very song, so nothing else started meanwhile jumps
     QDateTime m_scheduledStartTarget;
     quint64 m_scheduledStartSong = 0;
+    std::function<int()> m_outputDelay;
 
     bool m_visualizersEnabled = true;
     bool m_presentationActive = true;

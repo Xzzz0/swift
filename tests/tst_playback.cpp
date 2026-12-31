@@ -689,6 +689,32 @@ private slots:
                              [](const QString &line) { return line.startsWith(QStringLiteral("seek ")); }));
     }
 
+    void aScheduledStartAllowsForTheSpeakersDelay()
+    {
+        Rig rig;
+        const QList<Song> queue = makeQueue(1);
+        // every speaker waiting 200 ms for a bluetooth box
+        rig.player.setOutputDelay([] { return 200; });
+        connect(&rig.player, &PlaybackController::scheduledStartDue, &rig.player, [&] {
+            rig.player.play(queue[0], queue);
+            rig.player.alignToScheduledStart();
+        });
+        rig.player.scheduleStartAt(QDateTime::currentDateTime().addMSecs(200), morning());
+        QTRY_VERIFY_WITH_TIMEOUT(rig.player.isLoading(), 3000);
+        QTest::qWait(600);
+        rig.core.log.clear();
+        rig.core.position = 250;
+        rig.finishLoading();
+        const auto skipped = [&] {
+            return std::find_if(rig.core.log.cbegin(), rig.core.log.cend(),
+                                [](const QString &line) { return line.startsWith(QStringLiteral("skip ")); });
+        };
+        QTRY_VERIFY(skipped() != rig.core.log.cend());
+        // the 600 ms it took, less the 250 heard, and the 200 still on the way
+        const int skippedMs = skipped()->mid(5).toInt();
+        QVERIFY2(skippedMs >= 550 && skippedMs < 1150, qPrintable(*skipped()));
+    }
+
     void onlyTheScheduledSongIsMovedOn()
     {
         Rig rig;

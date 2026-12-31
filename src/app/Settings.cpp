@@ -166,6 +166,8 @@ void Settings::load()
     m_lyricsFolder = stored<QString>(m_store, "lyricsFolder", m_lyricsFolder).trimmed();
     m_onlineWordLyrics = stored<bool>(m_store, "onlineWordLyrics", m_onlineWordLyrics);
     m_onlineWordLyricsForFiles = stored<bool>(m_store, "onlineWordLyricsForFiles", m_onlineWordLyricsForFiles);
+    m_allSpeakers = stored<bool>(m_store, "allSpeakers", m_allSpeakers);
+    m_speakerOffsetMs = std::clamp(stored<int>(m_store, "speakerOffsetMs", m_speakerOffsetMs), -500, 500);
     m_showWindowControls = stored<bool>(m_store, "showWindowControls", m_showWindowControls);
     m_windowControlsOnRight = stored<bool>(m_store, "windowControlsOnRight", m_windowControlsOnRight);
     m_nativeTitleBar = stored<bool>(m_store, "nativeTitleBar", m_nativeTitleBar);
@@ -506,6 +508,27 @@ void Settings::setOnlineWordLyricsForFiles(bool value)
     m_onlineWordLyricsForFiles = value;
     m_store.setValue(QStringLiteral("onlineWordLyricsForFiles"), value);
     emit onlineWordLyricsForFilesChanged();
+}
+
+void Settings::setAllSpeakers(bool value)
+{
+    if (m_allSpeakers == value) {
+        return;
+    }
+    m_allSpeakers = value;
+    m_store.setValue(QStringLiteral("allSpeakers"), value);
+    emit allSpeakersChanged();
+}
+
+void Settings::setSpeakerOffsetMs(int raw)
+{
+    const int value = std::clamp(raw, -500, 500);
+    if (m_speakerOffsetMs == value) {
+        return;
+    }
+    m_speakerOffsetMs = value;
+    m_store.setValue(QStringLiteral("speakerOffsetMs"), value);
+    emit speakerOffsetMsChanged();
 }
 
 void Settings::setShowWindowControls(bool value)

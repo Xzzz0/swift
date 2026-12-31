@@ -65,6 +65,11 @@ class Settings : public QObject {
     /// the same lookup for music files of one's own and jellyfin's, whose
     /// titles are no business of a third party's unless asked
     Q_PROPERTY(bool onlineWordLyricsForFiles READ onlineWordLyricsForFiles WRITE setOnlineWordLyricsForFiles NOTIFY onlineWordLyricsForFilesChanged FINAL)
+    /// every speaker at once, the line out and a bluetooth box, kept in step
+    Q_PROPERTY(bool allSpeakers READ allSpeakers WRITE setAllSpeakers NOTIFY allSpeakersChanged FINAL)
+    /// how much later the wired speakers sound than pipewire's estimate has
+    /// them, for a bluetooth box that is slower or faster than it says
+    Q_PROPERTY(int speakerOffsetMs READ speakerOffsetMs WRITE setSpeakerOffsetMs NOTIFY speakerOffsetMsChanged FINAL)
     Q_PROPERTY(bool showWindowControls READ showWindowControls WRITE setShowWindowControls NOTIFY showWindowControlsChanged FINAL)
     Q_PROPERTY(bool windowControlsOnRight READ windowControlsOnRight WRITE setWindowControlsOnRight NOTIFY windowControlsOnRightChanged FINAL)
     Q_PROPERTY(bool nativeTitleBar READ nativeTitleBar WRITE setNativeTitleBar NOTIFY nativeTitleBarChanged FINAL)
@@ -170,6 +175,10 @@ public:
     void setOnlineWordLyrics(bool value);
     bool onlineWordLyricsForFiles() const { return m_onlineWordLyricsForFiles; }
     void setOnlineWordLyricsForFiles(bool value);
+    bool allSpeakers() const { return m_allSpeakers; }
+    void setAllSpeakers(bool value);
+    int speakerOffsetMs() const { return m_speakerOffsetMs; }
+    void setSpeakerOffsetMs(int value);
     /// linux only. minimise, maximise and close in the top bar
     bool showWindowControls() const { return m_showWindowControls; }
     void setShowWindowControls(bool value);
@@ -221,6 +230,8 @@ signals:
     void lyricsFolderChanged();
     void onlineWordLyricsChanged();
     void onlineWordLyricsForFilesChanged();
+    void allSpeakersChanged();
+    void speakerOffsetMsChanged();
     void showWindowControlsChanged();
     void windowControlsOnRightChanged();
     void nativeTitleBarChanged();
@@ -266,6 +277,8 @@ private:
     QString m_lyricsFolder;
     bool m_onlineWordLyrics = true;
     bool m_onlineWordLyricsForFiles = false;
+    bool m_allSpeakers = false;
+    int m_speakerOffsetMs = 0;
     bool m_showWindowControls = true;
     bool m_windowControlsOnRight = false;
 #ifdef Q_OS_WIN

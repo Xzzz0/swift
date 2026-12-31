@@ -561,5 +561,10 @@
   "plays “%1” from the top": "воспроизведёт «%1» с начала",
   "pick a playlist to start": "выберите плейлист для запуска",
   "Also for your own files and Jellyfin": "Также для своих файлов и Jellyfin",
-  "off, the titles of music only you have stay on this computer": "если выключено, названия музыки, которая есть только у вас, остаются на этом компьютере"
+  "off, the titles of music only you have stay on this computer": "если выключено, названия музыки, которая есть только у вас, остаются на этом компьютере",
+  "Speakers": "Колонки",
+  "Play on every speaker at once": "Играть на всех колонках сразу",
+  "Wired speakers later by": "Проводные колонки позже на",
+  " ms": " мс",
+  "the line out and a bluetooth box play together. bluetooth lags behind a cable, so the cable waits for it; if they still echo, move the slider until they sound as one. a scheduled start allows for the wait.": "линейный выход и bluetooth-колонка играют вместе. bluetooth отстаёт от кабеля, поэтому кабель ждёт его; если всё ещё слышно эхо, двигайте ползунок, пока звук не сольётся. запланированный запуск учитывает это ожидание."
 }
