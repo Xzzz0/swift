@@ -1,9 +1,10 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
-import Swiftify
+import Swift
 
-// connecting the library and playback for the first time (SpotifySetupView)
+// connecting the library and playback for the first time (SpotifySetupView),
+// or a jellyfin server in spotify's place
 Flickable {
     id: root
 
@@ -89,17 +90,38 @@ Flickable {
             font.weight: Font.Bold
         }
 
+        // which of the two the music comes from; the settings can change it later
+        SegmentedControl {
+            objectName: "setupSource"
+            anchors.horizontalCenter: parent.horizontalCenter
+            currentIndex: Jellyfin.active ? 1 : 0
+            segments: [
+                Segment { text: "Spotify" },
+                Segment { text: "Jellyfin" }
+            ]
+            onActivated: (index) => Jellyfin.active = index === 1
+        }
+
         StyledText {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
-            text: qsTr("Swiftify needs a Client ID from your own Spotify developer app. You only have to set this up once.")
+            text: Jellyfin.active ? qsTr("Sign in to your Jellyfin server. Swift then shows and plays its music, no Spotify account needed.")
+                                  : qsTr("Swift needs a Client ID from your own Spotify developer app. You only have to set this up once.")
             color: Appearance.colors.onSurfaceVariant
+        }
+
+        JellyfinLogin {
+            id: jellyfin
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(460, parent.width)
+            visible: Jellyfin.active
         }
 
         Column {
             width: parent.width
             spacing: 14
+            visible: !Jellyfin.active
 
             Step {
                 number: 1
@@ -117,7 +139,7 @@ Flickable {
 
             Step {
                 number: 2
-                title: qsTr("Add Swiftify's redirect URI")
+                title: qsTr("Add Swift's redirect URI")
                 detail: qsTr("In the app settings, add this exact address under Redirect URIs, then save:")
             }
 
@@ -151,6 +173,7 @@ Flickable {
 
         OutlinedTextField {
             anchors.horizontalCenter: parent.horizontalCenter
+            visible: !Jellyfin.active
             width: Math.min(460, parent.width)
             placeholder: qsTr("Spotify Client ID")
             text: Session.libraryClientId
@@ -162,6 +185,7 @@ Flickable {
         // each button says when its half is done, and the next one leads
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
+            visible: !Jellyfin.active
             spacing: 12
 
             TextButton {
@@ -182,14 +206,15 @@ Flickable {
 
         StyledText {
             anchors.horizontalCenter: parent.horizontalCenter
+            visible: !Jellyfin.active
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             text: Session.libraryConnected && !Session.connected
-                  ? qsTr("Your library is connected. Now connect playback so Swiftify can play music.")
+                  ? qsTr("Your library is connected. Now connect playback so Swift can play music.")
                   : Session.connected && !Session.libraryConnected
                     ? qsTr("Playback is connected. Now connect your library to see your music.")
-                    : qsTr("Connect Library first, then Connect Playback so Swiftify can play music.")
+                    : qsTr("Connect Library first, then Connect Playback so Swift can play music.")
             font.pixelSize: Appearance.fontSize.smaller
             color: Session.libraryConnected !== Session.connected ? Appearance.colors.primary
                                                                   : Appearance.colors.onSurfaceVariant

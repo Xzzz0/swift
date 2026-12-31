@@ -2,11 +2,12 @@
 
 #include <QQmlEngine>
 #include <QRegularExpression>
+#include <QUrl>
 
 #include <algorithm>
 #include <initializer_list>
 
-namespace swiftify {
+namespace swift {
 
 namespace {
 
@@ -33,8 +34,8 @@ T stored(const QSettings &store, const char *key, const T &fallback)
 
 Settings::Settings(QObject *parent)
     : QObject(parent)
-    , m_store(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("Swiftify"),
-              QStringLiteral("Swiftify"))
+    , m_store(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("Swift"),
+              QStringLiteral("Swift"))
 {
     load();
     if (!s_instance) {
@@ -105,6 +106,7 @@ void Settings::load()
     m_immersiveVisualizer = stored<bool>(m_store, "immersiveVisualizer", m_immersiveVisualizer);
     m_circularVisualizer = stored<bool>(m_store, "circularVisualizer", m_circularVisualizer);
     m_roundArtwork = stored<bool>(m_store, "roundArtwork", m_roundArtwork);
+    m_playerBarCoverColors = stored<bool>(m_store, "playerBarCoverColors", m_playerBarCoverColors);
     {
         const QString raw = stored<QString>(m_store, "circularVisualizerShape", m_visualizerShape);
         m_visualizerShape = oneOf(raw, {QStringLiteral("bars"), QStringLiteral("wave")}, QStringLiteral("bars"));
@@ -122,6 +124,7 @@ void Settings::load()
     m_crossfadeEnabled = stored<bool>(m_store, "crossfadeEnabled", m_crossfadeEnabled);
     m_crossfadeDurationSeconds = std::clamp(
         stored<int>(m_store, "crossfadeDurationSeconds", m_crossfadeDurationSeconds), 1, 12);
+    m_songPopup = stored<bool>(m_store, "songPopup", m_songPopup);
     m_livingBackdrop = stored<bool>(m_store, "livingBackdrop", m_livingBackdrop);
     {
         const double raw = stored<double>(m_store, "backdropBlur", m_backdropBlur);
@@ -136,7 +139,7 @@ void Settings::load()
     m_allPlaylistsExpanded = stored<bool>(m_store, "allPlaylistsExpanded", m_allPlaylistsExpanded);
     {
         const QString raw = stored<QString>(m_store, "immersivePlayerPanel", m_immersivePlayerPanel);
-        m_immersivePlayerPanel = oneOf(raw, {QStringLiteral("artwork"), QStringLiteral("lyrics"), QStringLiteral("queue"), QStringLiteral("sleep"), QStringLiteral("audio")}, QStringLiteral("lyrics"));
+        m_immersivePlayerPanel = oneOf(raw, {QStringLiteral("artwork"), QStringLiteral("lyrics"), QStringLiteral("queue"), QStringLiteral("sleep"), QStringLiteral("audio"), QStringLiteral("pitch"), QStringLiteral("jam")}, QStringLiteral("lyrics"));
     }
     {
         const QString raw = stored<QString>(m_store, "sleepTimerFade", m_sleepTimerFade);
@@ -160,6 +163,8 @@ void Settings::load()
         const QString raw = stored<QString>(m_store, "matugenColorsPath", m_matugenColorsPath);
         m_matugenColorsPath = raw.trimmed();
     }
+    m_lyricsFolder = stored<QString>(m_store, "lyricsFolder", m_lyricsFolder).trimmed();
+    m_onlineWordLyrics = stored<bool>(m_store, "onlineWordLyrics", m_onlineWordLyrics);
     m_showWindowControls = stored<bool>(m_store, "showWindowControls", m_showWindowControls);
     m_windowControlsOnRight = stored<bool>(m_store, "windowControlsOnRight", m_windowControlsOnRight);
     m_nativeTitleBar = stored<bool>(m_store, "nativeTitleBar", m_nativeTitleBar);
@@ -300,6 +305,16 @@ void Settings::setCrossfadeDurationSeconds(int raw)
     emit crossfadeDurationSecondsChanged();
 }
 
+void Settings::setSongPopup(bool value)
+{
+    if (m_songPopup == value) {
+        return;
+    }
+    m_songPopup = value;
+    m_store.setValue(QStringLiteral("songPopup"), value);
+    emit songPopupChanged();
+}
+
 void Settings::setLivingBackdrop(bool value)
 {
     if (m_livingBackdrop == value) {
@@ -364,7 +379,7 @@ void Settings::setAllPlaylistsExpanded(bool value)
 
 void Settings::setImmersivePlayerPanel(const QString &raw)
 {
-    const QString value = oneOf(raw, {QStringLiteral("artwork"), QStringLiteral("lyrics"), QStringLiteral("queue"), QStringLiteral("sleep"), QStringLiteral("audio")}, QStringLiteral("lyrics"));
+    const QString value = oneOf(raw, {QStringLiteral("artwork"), QStringLiteral("lyrics"), QStringLiteral("queue"), QStringLiteral("sleep"), QStringLiteral("audio"), QStringLiteral("pitch"), QStringLiteral("jam")}, QStringLiteral("lyrics"));
     if (m_immersivePlayerPanel == value) {
         return;
     }
@@ -447,6 +462,41 @@ void Settings::setMatugenColorsPath(const QString &raw)
     emit matugenColorsPathChanged();
 }
 
+void Settings::setPlayerBarCoverColors(bool value)
+{
+    if (m_playerBarCoverColors == value) {
+        return;
+    }
+    m_playerBarCoverColors = value;
+    m_store.setValue(QStringLiteral("playerBarCoverColors"), value);
+    emit playerBarCoverColorsChanged();
+}
+
+void Settings::setLyricsFolder(const QString &raw)
+{
+    // qml's folder picker gives a file:// url
+    QString value = raw.trimmed();
+    if (value.startsWith(QLatin1StringView("file:"))) {
+        value = QUrl(value).toLocalFile();
+    }
+    if (m_lyricsFolder == value) {
+        return;
+    }
+    m_lyricsFolder = value;
+    m_store.setValue(QStringLiteral("lyricsFolder"), value);
+    emit lyricsFolderChanged();
+}
+
+void Settings::setOnlineWordLyrics(bool value)
+{
+    if (m_onlineWordLyrics == value) {
+        return;
+    }
+    m_onlineWordLyrics = value;
+    m_store.setValue(QStringLiteral("onlineWordLyrics"), value);
+    emit onlineWordLyricsChanged();
+}
+
 void Settings::setShowWindowControls(bool value)
 {
     if (m_showWindowControls == value) {
@@ -527,4 +577,4 @@ void Settings::setLanguage(const QString &raw)
 
 
 
-} // namespace swiftify
+} // namespace swift

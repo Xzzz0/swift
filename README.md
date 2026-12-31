@@ -1,4 +1,4 @@
-# Swiftify
+# Swift
 
 a spotify player for desktop, built with Qt Quick on top of a Rust core that
 wraps [librespot](https://github.com/librespot-org/librespot). it follows
@@ -43,14 +43,22 @@ first image shows equalizer, tempo and pitch settings. second picture shows how 
   web api through your own developer app. the first launch walks u through it:
   make an app in the [spotify developer dashboard](https://developer.spotify.com/dashboard),
   add `http://127.0.0.1:8898/login` as a redirect uri, and paste the apps client id
-  into swiftify. you dont need the client secret.
+  into swift. you dont need the client secret.
 
 ## Tutorials
+
+### playing on swift from your phone (spotify connect)
+
+once you are logged in, swift shows up as "Swift" under devices in spotify on your phone,
+on any network. pick it and whatever you choose on the phone plays here, through the equalizer
+and the visualizers, and the app shows it and can pause and skip it. songs you pick in swift
+while the phone is connected play through the same device, so the phone shows them too. your own
+music files are the exception, spotify cant play those, so picking one disconnects the phone.
 
 ### "spotify could not load this track" (soloist)
 
 spotify refuses librespot the keys to decrypt songs on newer accounts (librespot's
-logs say `error audio key 0 1`), so every song fails. on linux swiftify can play
+logs say `error audio key 0 1`), so every song fails. on linux swift can play
 spotify's songs through [spotify soloist](https://developer.spotify.com/documentation/soloist)
 instead, spotify's own connect client, which isnt affected.
 
@@ -58,41 +66,57 @@ instead, spotify's own connect client, which isnt affected.
    (`~/.local/bin/soloist` is fine)
 2. make a soloist api key in the [developer dashboard](https://developer.spotify.com/dashboard/soloist)
    and put it in `~/.config/soloist/api-key` (or `SOLOIST_API_KEY`)
-3. start swiftify. it starts soloist itself, as a connect device called "Swiftify".
-   the first time, pick "Swiftify" once in the devices list of the spotify desktop app on
+3. start swift. it starts soloist itself, as a connect device called "Swift".
+   the first time, pick "Swift" once in the devices list of the spotify desktop app on
    the same computer (or the phone app), so soloist is signed in
-4. press play in swiftify
+4. press play in swift
 
-with soloist, swiftify makes a sink called "Swiftify (Soloist)" for soloist to play into,
+with soloist, swift makes a sink called "Swift (Soloist)" for soloist to play into,
 and plays that on through its own output, so the equalizer and the visualizers still work.
 this needs pipewire, under pulseaudio alone soloist plays straight to the speakers.
-`SWIFTIFY_SOLOIST_ROUTE=off` does that on purpose. tempo and pitch only work on your own
+`SWIFT_SOLOIST_ROUTE=off` does that on purpose. tempo and pitch only work on your own
 music files, and crossfade waits for each song to end. soloist builds expire after 90 days,
 download a new one when it says so.
-`SWIFTIFY_PLAYBACK=librespot swiftify` goes back to librespot alone.
+`SWIFT_PLAYBACK=librespot swift` goes back to librespot alone.
 
-if spotify on your phone doesnt list "Swiftify" for step 3, a firewall (ufw) is probably
+if spotify on your phone doesnt list "Swift" for step 3, a firewall (ufw) is probably
 dropping the pairing connection; pair from the spotify desktop app on the same computer.
+
+### playing from your own jellyfin server
+
+swift can show and play the music on a [jellyfin](https://jellyfin.org) server instead of spotify,
+no spotify account needed. pick Jellyfin on the first screen, or open Settings → Account:
+
+1. enter the server's address. what your browser shows works too, like
+   `http://192.168.1.10:8096/web/#/home`
+2. sign in with your username and password, or press Quick Connect and type the code
+   into jellyfin on a device where you are already signed in
+3. switch between Spotify and Jellyfin under Settings → Account → Music Source. both logins are kept
+
+home, search, playlists, favourites, albums, artists, lyrics and play counts all go through your server.
+each song is loaded whole before it starts, into the song cache, so it plays again without the server.
+the password is never kept, only the token the server gives back. jams, spotify connect and crossfade
+are spotify's and do not work with jellyfin songs, and only an administrator may set playlist covers.
 
 ### Discord RPC
 
 Enable under Settings → Account → Discord Rich Presence (disabled by default) to broadcast 
 your current track, artist, public album cover, and playback status to the Discord desktop app.
-This uses a standard listening activity named Swiftify; pauses freeze progress and display Paused. 
+This uses a standard listening activity named Swift; pauses freeze progress and display Paused. 
 Because this uses custom RPC rather than Spotify's official account integration, Listen Along is not supported.
 Ensure Discord’s own activity privacy settings allow game/activity status.
 To use Discord RPC you need to create an application on [Discord's Developer Portal](https://discord.com/developers/applications)
-and copy it's ID into the settings. Swiftify connects over local IPC (Unix sockets or Windows named pipes) with zero external
+and copy it's ID into the settings. Swift connects over local IPC (Unix sockets or Windows named pipes) with zero external
 SDKs and automatic reconnection.
 It checks standard paths for native, Flatpak, Snap, Canary, PTB, and third-party clients like Vesktop.
-For more verbose logging run swiftify with `QT_LOGGING_RULES="swiftify.discord.debug=true"`
+For more verbose logging run swift with `QT_LOGGING_RULES="swift.discord.debug=true"`
 
 ## Prebuilt builds
 
 [releases](https://github.com/shredos67/swiftify/releases) have windows and linux x86_64 builds.
 
-- **windows.** unzip it anywhere and run `bin\swiftify.exe`.
-- **linux.** unpack it anywhere and run `bin/swiftify`. it brings its own Qt, but needs
+- **windows.** unzip it anywhere and run `bin\swift.exe`.
+- **linux.** unpack it anywhere and run `bin/swift`. it brings its own Qt, but needs
   alsa and libsecret, which pretty much every desktop already has.
 
 ## Building from source
@@ -121,10 +145,10 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 source "$HOME/.cargo/env"
 
 git clone https://github.com/shredos67/swiftify.git
-cd swiftify
+cd swift
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 cmake --build build
-ditto build/swiftify.app /Applications/Swiftify.app
+ditto build/swift.app /Applications/Swift.app
 ```
 
 it's signed ad hoc, so no developer account needed.
@@ -137,7 +161,7 @@ on arch either build a proper package, which installs to `/usr`:
 
 ```sh
 git clone https://github.com/shredos67/swiftify.git
-cd swiftify/packaging/arch
+cd swift/packaging/arch
 makepkg -si
 ```
 or use cmake:
@@ -147,7 +171,7 @@ or use cmake:
 sudo pacman -S --needed git qt6-base qt6-declarative qt6-shadertools qt6-wayland qt6-websockets qtkeychain-qt6 qcoro libpulse alsa-lib openssl cmake ninja rust pkgconf
 
 git clone https://github.com/shredos67/swiftify.git
-cd swiftify
+cd swift
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX="$HOME/.local"
 cmake --build build
 cmake --install build
@@ -163,7 +187,7 @@ sudo apt-get install git qt6-base-dev qt6-declarative-dev qt6-shader-baker \
 # install rust from https://rustup.rs if you dont have it
 
 git clone https://github.com/shredos67/swiftify.git
-cd swiftify
+cd swift
 ./tools/build-debian.sh
 ```
 
@@ -171,7 +195,7 @@ or with `--install-deps` to install the dependencies automatically:
 
 ```sh
 git clone https://github.com/shredos67/swiftify.git
-cd swiftify
+cd swift
 ./tools/build-debian.sh --install-deps
 ```
 
@@ -180,7 +204,7 @@ and QCoro for Qt 6, libpulse, plus the ALSA, OpenSSL and pkg-config dev packages
 run the cmake commands above. if you have Qt 6.8 or 6.9, use `tools/build-debian.sh` which
 applies the necessary compatibility patches.
 
-`cmake --install` drops `swiftify` in `~/.local/bin` (make sure that's on your `PATH`)
+`cmake --install` drops `swift` in `~/.local/bin` (make sure that's on your `PATH`)
 and the desktop entry, icons and fonts in `~/.local/share`. 
 
 your login gets saved in the secret service through QtKeychain, so u need something
@@ -188,7 +212,7 @@ providing one: gnome-keyring, kwallet or keepassxc.
 
 on linux it also hooks into MPRIS (media keys, `playerctl`, shell media widgets),
 logind (pauses before the machine sleeps), pipewire/pulseaudio device changes, and
-the tray. `-DSWIFTIFY_DESKTOP_INTEGRATION=OFF` turns those off.
+the tray. `-DSWIFT_DESKTOP_INTEGRATION=OFF` turns those off.
 
 ### Windows
 
@@ -203,7 +227,7 @@ then run this in Windows PowerShell:
 
 ```powershell
 git clone https://github.com/shredos67/swiftify.git
-Set-Location swiftify
+Set-Location swift
 .\tools\build-windows.ps1
 ```
 
@@ -211,7 +235,7 @@ for a different Qt kit, toolchain location or install directory, pass overrides:
 
 ```powershell
 .\tools\build-windows.ps1 -QtPath 'C:\Qt\6.11.2\msvc2022_64'
-.\tools\build-windows.ps1 -QtPath 'C:\Qt\6.10.3\mingw_64' -MingwPath 'C:\Qt\Tools\mingw1310_64\bin' -InstallPrefix "$env:LOCALAPPDATA\Programs\Swiftify"
+.\tools\build-windows.ps1 -QtPath 'C:\Qt\6.10.3\mingw_64' -MingwPath 'C:\Qt\Tools\mingw1310_64\bin' -InstallPrefix "$env:LOCALAPPDATA\Programs\Swift"
 ```
 
 adjust the example paths to your installed versions, MinGW must match your Qt
@@ -240,7 +264,7 @@ this applies only to that process, not your machine's execution policy.
 start the installed app with:
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\Swiftify\bin\swiftify.exe"
+& "$env:LOCALAPPDATA\Programs\Swift\bin\swift.exe"
 ```
 
 font downloads are hash-checked on every configure; on Windows, a failed CMake
@@ -248,7 +272,7 @@ download is retried with `curl.exe` using the system certificate store.
 
 ## Command line
 
-only one swiftify runs at a time. launching it again just passes the command to the one
+only one swift runs at a time. launching it again just passes the command to the one
 that's already running, so these work great as keybinds:
 
 | flag | |
@@ -261,6 +285,6 @@ that's already running, so these work great as keybinds:
 on hyprland for example:
 
 ```ini
-bind = SUPER SHIFT, M, exec, swiftify --immersive
-bind = , XF86AudioPlay, exec, swiftify --play-pause
+bind = SUPER SHIFT, M, exec, swift --immersive
+bind = , XF86AudioPlay, exec, swift --play-pause
 ```

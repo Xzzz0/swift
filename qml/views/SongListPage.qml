@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
-import Swiftify
+import Swift
 
 // a collection page: a header, then its songs as list rows, with room for a
 // loading or empty state in between.
@@ -100,6 +100,8 @@ ListView {
             dragThreshold: 6
             onActiveChanged: {
                 if (active) {
+                    // a drop with no target yet stays put, not where the last drag ended
+                    dropMarker.to = row.index
                     dropMarker.from = row.index
                 } else if (dropMarker.from >= 0) {
                     const to = dropMarker.to
@@ -114,15 +116,28 @@ ListView {
                 if (!active) {
                     return
                 }
-                const point = row.mapToItem(root.contentItem, centroid.position.x, centroid.position.y)
-                const target = root.indexAt(root.width / 2, point.y)
-                const targetItem = root.itemAtIndex(target)
-                if (target >= 0 && targetItem) {
-                    const local = point.y - targetItem.y
-                    dropMarker.to = local > targetItem.height / 2 ? target + 1 : target
-                    dropMarker.y = (dropMarker.to > target ? targetItem.y + targetItem.height : targetItem.y) - root.contentY + root.originY
-                }
+                dropMarker.pointerY = row.mapToItem(root, centroid.position.x, centroid.position.y).y
+                root.placeDropMarker()
             }
+        }
+    }
+
+    // where a drag would land, from the pointer's place on the list
+    function placeDropMarker() {
+        const y = root.mapToItem(root.contentItem, 0, dropMarker.pointerY).y
+        const target = root.indexAt(root.width / 2, y)
+        const targetItem = root.itemAtIndex(target)
+        if (target >= 0 && targetItem) {
+            dropMarker.to = y - targetItem.y > targetItem.height / 2 ? target + 1 : target
+            // the marker sits on the list, not in its content: map, don't hand-subtract
+            dropMarker.y = root.contentItem.mapToItem(dropMarker.parent, 0, dropMarker.to > target ? targetItem.y + targetItem.height : targetItem.y).y
+        }
+    }
+
+    // scrolled by the wheel mid-drag: the pointer stays, the rows under it move
+    onContentYChanged: {
+        if (dropMarker.from >= 0) {
+            placeDropMarker()
         }
     }
 
@@ -131,6 +146,7 @@ ListView {
 
         property int from: -1
         property int to: -1
+        property real pointerY: 0
 
         x: root.margin
         width: root.width - 2 * root.margin

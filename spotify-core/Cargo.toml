@@ -26,13 +26,15 @@ swift-bridge = { version = "=0.1.59", features = ["async"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 
 [build-dependencies]
+# compiles signalsmith stretch (vendor/signalsmith-stretch) for the dsp chain
+cc = "=1.4.4"
 swift-bridge-build = { version = "=0.1.59", optional = true }
 
 [features]
 default = ["swift"]
 # the swift-bridge interface the macos and ios apps link against.
 swift = ["dep:swift-bridge", "dep:swift-bridge-build"]
-# a plain c abi for the linux qt front end (include/swiftify_core.h).
+# a plain c abi for the linux qt front end (include/swift_core.h).
 capi = []
 
 [lib]

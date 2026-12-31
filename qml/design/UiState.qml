@@ -1,7 +1,7 @@
 pragma Singleton
 pragma ComponentBehavior: Bound
 import QtQuick
-import Swiftify
+import Swift
 
 // what the window shows, as opposed to what the player and library hold:
 // the immersive player, and requests for dialogs and the catchphrase pill
@@ -121,6 +121,8 @@ QtObject {
     signal createLocalPlaylistRequested(var first)
     /// a music file of one's own, to edit what its tags say
     signal editLocalTrackRequested(song song)
+    /// an .lrc of the person's own, for a song spotify has no lyrics for
+    signal addLyricsFileRequested(song song)
     signal editPlaylistRequested()
     signal deletePlaylistRequested(playlist playlist)
     signal settingsRequested()

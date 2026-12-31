@@ -1,15 +1,16 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
-import Swiftify
+import Swift
 
 // the floating player (FloatingPlayerBar): transport, what is playing with its
 // seek line, and lyrics, queue and volume. its colours follow the cover.
 Item {
     id: root
 
-    // the app's theme, as the rest of the window is
-    property MaterialScheme scheme: Appearance.colors
+    // the playing cover's tones, as the immersive player has them, unless
+    // turned off in the settings; the theme's own with no cover
+    property MaterialScheme scheme: Settings.playerBarCoverColors ? PlayerStyle.scheme : Appearance.colors
     signal immersiveRequested()
 
     // Give the title useful space before the controls start colliding with it.

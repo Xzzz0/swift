@@ -24,6 +24,17 @@
 #include <algorithm>
 #include <utility>
 
+#ifdef SWIFT_HAS_DBUS
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDir>
+#include <QStandardPaths>
+#endif
+
+#ifdef SWIFT_HAS_LAYER_SHELL
+#include <LayerShellQt/Window>
+#endif
+
 #ifdef Q_OS_WIN
 #include "system/windows/WindowsIntegration.h"
 #include <QSystemTrayIcon>
@@ -35,13 +46,13 @@
 #include <malloc.h>
 #endif
 
-#if defined(SWIFTIFY_HAS_DBUS) && defined(Q_OS_LINUX)
+#if defined(SWIFT_HAS_DBUS) && defined(Q_OS_LINUX)
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusServiceWatcher>
 #endif
 
-namespace swiftify {
+namespace swift {
 
 namespace {
 AppController *s_instance = nullptr;
@@ -66,7 +77,7 @@ AppController::AppController(QObject *parent)
 #ifdef Q_OS_WIN
     m_trayAvailable = QSystemTrayIcon::isSystemTrayAvailable();
 #endif
-#if defined(SWIFTIFY_HAS_DBUS) && defined(Q_OS_LINUX)
+#if defined(SWIFT_HAS_DBUS) && defined(Q_OS_LINUX)
     // qt's tray icon on linux is a StatusNotifierItem, which needs a watcher
     // to register with; without one it has nowhere to appear
     const QString watcher = QStringLiteral("org.kde.StatusNotifierWatcher");
@@ -168,6 +179,89 @@ void AppController::setNativeTitleBar(QObject *target, bool enabled) const
 #endif
 }
 
+void AppController::pinOverlay(QObject *target, int top, const QRect &input) const
+{
+    auto *window = qobject_cast<QWindow *>(target);
+    if (!window) {
+        return;
+    }
+#ifdef SWIFT_HAS_LAYER_SHELL
+    // wayland gives a normal window no say in where it goes; a layer surface does
+    if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+        auto *layer = LayerShellQt::Window::get(window);
+        layer->setLayer(LayerShellQt::Window::LayerOverlay);
+        layer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop | LayerShellQt::Window::AnchorRight));
+        layer->setMargins(QMargins(0, top, 0, 0));
+        layer->setExclusiveZone(-1);
+        layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
+        layer->setActivateOnShow(false);
+        layer->setWantsToBeOnActiveScreen(true);
+        // the scope names the window's type to kwin. one it does not know makes
+        // a normal window, which its open and close effects (scale, glide)
+        // shrink and fade over the popup's own motion. a dock gets none of
+        // them, and stacks by the overlay layer all the same
+        layer->setScope(QStringLiteral("dock"));
+        // the window runs to the screen's edge for the shape to slide over it;
+        // the clear rest of it lets the pointer through. a wayland mask shapes
+        // input only, and qt applies it again whenever the window is shown
+        window->setMask(QRegion(input));
+        return;
+    }
+#endif
+    window->setFlags(window->flags() | Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint
+                     | Qt::WindowDoesNotAcceptFocus);
+    const QRect area = (window->screen() ? window->screen() : QGuiApplication::primaryScreen())->availableGeometry();
+    // no mask here: on x11 it would cut the drawing too, overshoot and all
+    window->setPosition(area.right() + 1 - window->width(), area.top() + top);
+}
+
+void AppController::setKeepAbove(QObject *target, bool above) const
+{
+    auto *window = qobject_cast<QWindow *>(target);
+    if (!window) {
+        return;
+    }
+#ifdef SWIFT_HAS_DBUS
+    // wayland lets no client put itself over the others, and qt drops the
+    // hint there; kwin keeps the window above for it, through a script
+    if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+        QDir().mkpath(dir);
+        const QString path = dir + QStringLiteral("/keep-above.js");
+        QFile script(path);
+        if (!script.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            return;
+        }
+        script.write(QStringLiteral("for (const w of workspace.windowList()) "
+                                    "if (w.pid === %1 && w.normalWindow) w.keepAbove = %2;\n")
+                         .arg(QCoreApplication::applicationPid())
+                         .arg(above ? QStringLiteral("true") : QStringLiteral("false"))
+                         .toUtf8());
+        script.close();
+
+        auto bus = QDBusConnection::sessionBus();
+        const QString name = QStringLiteral("swift-keep-above");
+        auto scripting = [](const QString &method) {
+            return QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting"),
+                                                  QStringLiteral("org.kde.kwin.Scripting"), method);
+        };
+        // the last run's script is still loaded under the name, and kwin
+        // would not load it again over it
+        bus.call(scripting(QStringLiteral("unloadScript")) << name, QDBus::Block, 1000);
+        const QDBusMessage loaded = bus.call(scripting(QStringLiteral("loadScript")) << path << name,
+                                             QDBus::Block, 1000);
+        if (loaded.type() != QDBusMessage::ReplyMessage) {
+            return; // not kwin: nothing else on wayland can do it
+        }
+        // starts every script loaded and not yet running: the script's own
+        // object is not always there yet to be asked to run, just loaded
+        bus.call(scripting(QStringLiteral("start")), QDBus::Block, 1000);
+        return;
+    }
+#endif
+    window->setFlag(Qt::WindowStaysOnTopHint, above);
+}
+
 void AppController::trimMemory()
 {
     m_trim.start();
@@ -199,12 +293,12 @@ void AppController::releaseMemory()
 
 QString AppController::version() const
 {
-    return QStringLiteral(SWIFTIFY_VERSION);
+    return QStringLiteral(SWIFT_VERSION);
 }
 
 bool AppController::hasDesktopIntegration() const
 {
-#ifdef SWIFTIFY_DESKTOP_INTEGRATION
+#ifdef SWIFT_DESKTOP_INTEGRATION
     return true;
 #else
     return false;
@@ -306,7 +400,7 @@ QString typeName(const QObject *object)
 bool isOwnComponent(const QObject *object)
 {
     const QString name = QString::fromLatin1(object->metaObject()->className());
-    return name.contains(QLatin1StringView("_QMLTYPE_")) || name.startsWith(QLatin1StringView("swiftify::"));
+    return name.contains(QLatin1StringView("_QMLTYPE_")) || name.startsWith(QLatin1StringView("swift::"));
 }
 
 void census(QQuickItem *item, const QString &owner, const QRectF &window, QMap<QString, int> &drawn)
@@ -410,4 +504,4 @@ void AppController::openUrl(const QString &url) const
     QDesktopServices::openUrl(QUrl(url));
 }
 
-} // namespace swiftify
+} // namespace swift

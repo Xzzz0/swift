@@ -20,6 +20,15 @@ layout(std140, binding = 0) uniform buf {
     vec4 c2;
     vec4 c3;
     vec4 c4;
+    // the colours before a song change, and how far the new ones have swept
+    // over them (0 to 1), rightwards when dir > 0 and leftwards otherwise
+    vec4 o0;
+    vec4 o1;
+    vec4 o2;
+    vec4 o3;
+    vec4 o4;
+    float sweep;
+    float dir;
 };
 
 // value noise. cheap enough to run several octaves per pixel at 30 hz.
@@ -98,10 +107,22 @@ void main()
 
     // layered against three different fields rather than one, so every colour
     // owns a region instead of the later ones washing over the earlier.
-    vec4 base = mix(c0, c1, smoothstep(0.22, 0.58, pattern));
-    base = mix(base, c2, smoothstep(0.52, 0.86, pattern));
-    base = mix(base, c3, smoothstep(0.46, 0.92, r.x));
-    base = mix(base, c4, smoothstep(0.50, 0.94, q.y));
+    float w1 = smoothstep(0.22, 0.58, pattern);
+    float w2 = smoothstep(0.52, 0.86, pattern);
+    float w3 = smoothstep(0.46, 0.92, r.x);
+    float w4 = smoothstep(0.50, 0.94, q.y);
+    vec4 base = mix(mix(mix(mix(c0, c1, w1), c2, w2), c3, w3), c4, w4);
+    if (sweep < 1.0) {
+        vec4 before = mix(mix(mix(mix(o0, o1, w1), o2, w2), o3, w3), o4, w4);
+        // a meandering front, like water finding its way: a warped noise
+        // field that drifts along with the sweep, calm again as it lands
+        float along = dir > 0.0 ? qt_TexCoord0.x : 1.0 - qt_TexCoord0.x;
+        vec2 course = vec2(along * 2.2 - sweep * 2.0, qt_TexCoord0.y * 2.6);
+        vec2 bend = vec2(liquidFbm(course + vec2(2.3, 7.1)), liquidFbm(course + vec2(6.4, 1.9)));
+        float meander = (liquidFbm(course + bend * 1.8) - 0.5) * 1.3;
+        float front = mix(-0.1, 1.25, sweep) + meander * sin(3.14159 * sweep);
+        base = mix(base, before, smoothstep(front - 0.04, front + 0.04, along));
+    }
 
     // a bright filament where the warped field turns over on itself, which is
     // what reads as the edge of a poured band.

@@ -70,7 +70,7 @@ impl SharedSpectrum {
         let worker_enabled = Arc::clone(&enabled);
         let worker_generation = Arc::clone(&generation);
         thread::Builder::new()
-            .name("swiftify-spectrum".to_owned())
+            .name("swift-spectrum".to_owned())
             .spawn(move || {
                 let mut analyzer = SpectrumAnalyzer::new();
                 let mut analyzer_generation = 0;
@@ -186,6 +186,13 @@ impl SharedSpectrum {
 #[derive(Clone, Default)]
 pub(crate) struct OutputHealth {
     stalled: Arc<AtomicBool>,
+    /// set from another thread to make an in-flight blocking write give up at
+    /// once, so a control action (stop, disconnect) is not held off for up to
+    /// DRAIN_TIMEOUT by a device that is draining slowly. one-shot.
+    interrupt: Arc<AtomicBool>,
+    /// set by a seek: what is queued is from before it, and would play before
+    /// the new position does. one-shot.
+    flush: Arc<AtomicBool>,
 }
 
 impl OutputHealth {
@@ -199,10 +206,61 @@ impl OutputHealth {
 
     pub(crate) fn clear(&self) {
         self.stalled.store(false, Ordering::Release);
+        self.interrupt.store(false, Ordering::Release);
+        self.flush.store(false, Ordering::Release);
     }
 
     pub(crate) fn is_stalled(&self) -> bool {
         self.stalled.load(Ordering::Acquire)
+    }
+
+    /// asks any current or next blocking drain to return at once.
+    pub(crate) fn interrupt(&self) {
+        self.interrupt.store(true, Ordering::Release);
+    }
+
+    /// true once per interrupt(), then reset: the drain that sees it stops
+    /// waiting, and ordinary playback resumes on the next write.
+    fn take_interrupt(&self) -> bool {
+        self.interrupt.swap(false, Ordering::AcqRel)
+    }
+
+    /// asks the sink to drop what it has queued, at its next write or wait
+    pub(crate) fn request_flush(&self) {
+        self.flush.store(true, Ordering::Release);
+    }
+
+    fn take_flush(&self) -> bool {
+        self.flush.swap(false, Ordering::AcqRel)
+    }
+}
+
+/// how much of what the decoder has handed over the device has yet to play.
+/// librespot reports the position of the packet it has just decoded, so this
+/// is how far that position runs ahead of what is heard.
+#[derive(Clone, Default)]
+pub(crate) struct OutputLead {
+    samples: Arc<AtomicU64>,
+    rate: Arc<AtomicU64>,
+}
+
+impl OutputLead {
+    /// in milliseconds of playing time
+    pub(crate) fn ms(&self) -> u32 {
+        let rate = self.rate.load(Ordering::Relaxed);
+        if rate == 0 {
+            return 0;
+        }
+        let frames = self.samples.load(Ordering::Relaxed) / u64::from(NUM_CHANNELS);
+        (frames * 1_000 / rate).min(u64::from(u32::MAX)) as u32
+    }
+
+    fn set_samples(&self, samples: usize) {
+        self.samples.store(samples as u64, Ordering::Relaxed);
+    }
+
+    fn set_rate(&self, rate: u32) {
+        self.rate.store(u64::from(rate), Ordering::Relaxed);
     }
 }
 
@@ -228,11 +286,16 @@ struct Output {
 #[derive(Default)]
 pub(crate) struct PlayQueue {
     state: Mutex<QueueState>,
+    lead: OutputLead,
+    /// how many times the device has asked for samples
+    fills: AtomicU64,
 }
 
 #[derive(Default)]
 struct QueueState {
     chunks: VecDeque<PlayedChunk>,
+    /// the samples in `chunks` still to be played
+    queued: usize,
     /// the analysis window being filled, carried from chunk to chunk as the
     /// device plays them
     window: AnalysisWindow,
@@ -257,12 +320,18 @@ impl PlayQueue {
     /// kept) to fill again
     fn push(&self, chunk: PlayedChunk, spent: &mut Vec<PlayedChunk>) {
         let mut state = self.state();
+        state.queued += chunk.left();
+        self.lead.set_samples(state.queued);
         state.chunks.push_back(chunk);
         std::mem::swap(&mut state.spent, spent);
     }
 
     fn clear(&self) {
-        let chunks = std::mem::take(&mut self.state().chunks);
+        let mut state = self.state();
+        let chunks = std::mem::take(&mut state.chunks);
+        state.queued = 0;
+        self.lead.set_samples(0);
+        drop(state);
         drop(chunks);
     }
 
@@ -270,10 +339,12 @@ impl PlayQueue {
     /// it runs out
     pub(crate) fn fill(&self, out: &mut [f32]) {
         let mut written = 0;
+        self.fills.fetch_add(1, Ordering::Release);
         {
             let mut state = self.state();
             let QueueState {
                 chunks,
+                queued,
                 window,
                 spent,
             } = &mut *state;
@@ -288,6 +359,8 @@ impl PlayQueue {
                     spent.push(played);
                 }
             }
+            *queued = queued.saturating_sub(written);
+            self.lead.set_samples(*queued);
         }
         out[written..].fill(0.0);
     }
@@ -314,6 +387,14 @@ impl PlayedChunk {
                 count
             }
             Self::Analyzed(source) => source.fill(out, window),
+        }
+    }
+
+    /// the samples of it still to be played
+    fn left(&self) -> usize {
+        match self {
+            Self::Plain { samples, position } => samples.len() - *position,
+            Self::Analyzed(source) => source.played.len() - source.position,
         }
     }
 
@@ -409,6 +490,7 @@ pub(crate) struct SpectrumSink {
     output_volume: Box<dyn VolumeGetter + Send>,
     dsp: DspProcessor,
     health: OutputHealth,
+    lead: OutputLead,
     converter: Option<RateConverter>,
     /// chunks the device has played, freed here on the writing thread
     spent: Vec<PlayedChunk>,
@@ -420,6 +502,7 @@ impl SpectrumSink {
         output_volume: Box<dyn VolumeGetter + Send>,
         dsp: SharedDsp,
         health: OutputHealth,
+        lead: OutputLead,
     ) -> Self {
         Self {
             output: None,
@@ -427,10 +510,22 @@ impl SpectrumSink {
             output_volume,
             dsp: DspProcessor::new(dsp),
             health,
+            lead,
             converter: None,
             spent: Vec::with_capacity(Self::QUEUE_HIGH_WATER * 2),
         }
     }
+}
+
+/// how a wait for the output queue to drain ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum DrainOutcome {
+    /// the queue fell to the requested level
+    Drained,
+    /// the device stopped consuming within DRAIN_TIMEOUT
+    TimedOut,
+    /// a control action asked the wait to stop at once
+    Interrupted,
 }
 
 impl SpectrumSink {
@@ -454,7 +549,10 @@ impl SpectrumSink {
             return Ok(());
         }
 
-        let queue = Arc::new(PlayQueue::default());
+        let queue = Arc::new(PlayQueue {
+            lead: self.lead.clone(),
+            ..PlayQueue::default()
+        });
         let filled = Arc::clone(&queue);
         let Some((stream, rate)) = open_stereo_stream(move |out| filled.fill(out)) else {
             self.health.mark_stalled();
@@ -462,6 +560,9 @@ impl SpectrumSink {
                 "no audio output device is available".to_owned(),
             ));
         };
+        // what a stream gone dead still held will never play
+        self.lead.set_samples(0);
+        self.lead.set_rate(rate);
         self.output = Some(Output {
             queue,
             stream,
@@ -471,17 +572,52 @@ impl SpectrumSink {
     }
 
     /// waits for the queue to fall to limit sources, checking every interval.
-    /// false if it timed out, which means the device is no longer consuming
-    /// what we hand it.
-    fn drain_to(queue: &PlayQueue, limit: usize, interval: Duration) -> bool {
+    /// `TimedOut` means the device is no longer consuming what we hand it;
+    /// `Interrupted` means a control action on another thread (stop, disconnect)
+    /// asked playback to give up the wait at once rather than be held off for
+    /// up to DRAIN_TIMEOUT by a device that is draining slowly.
+    fn drain_to(
+        queue: &PlayQueue,
+        limit: usize,
+        interval: Duration,
+        health: &OutputHealth,
+    ) -> DrainOutcome {
+        if health.take_interrupt() {
+            return DrainOutcome::Interrupted;
+        }
         let deadline = Instant::now() + Self::DRAIN_TIMEOUT;
         while queue.len() > limit {
+            // a seek waits behind this drain: drop the old audio so it is read at once
+            if health.take_flush() {
+                queue.clear();
+                break;
+            }
             if Instant::now() >= deadline {
-                return false;
+                return DrainOutcome::TimedOut;
             }
             thread::sleep(interval);
+            if health.take_interrupt() {
+                return DrainOutcome::Interrupted;
+            }
         }
-        true
+        DrainOutcome::Drained
+    }
+
+    /// callbacks of silence the device is given before it is paused
+    const SILENT_FILLS: u64 = 4;
+    /// the longest a stop waits for them, should the device not be asking
+    const SILENCE_TIMEOUT: Duration = Duration::from_millis(200);
+
+    /// a paused device keeps the samples it was last handed and plays them
+    /// first when it starts again, even for a different track: a split second
+    /// of the old song before the new one. with nothing queued, every callback
+    /// is silence, so a few of them leave nothing of the old song behind.
+    fn play_out_silence(queue: &PlayQueue, fills: u64, timeout: Duration) {
+        let start = queue.fills.load(Ordering::Acquire);
+        let deadline = Instant::now() + timeout;
+        while queue.fills.load(Ordering::Acquire) < start + fills && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// the device has stopped consuming. drop the stream along with the flag:
@@ -535,9 +671,12 @@ impl Sink for SpectrumSink {
     fn stop(&mut self) -> SinkResult<()> {
         if let Some(output) = &self.output {
             // let queued audio play out, then stop waiting for it.
-            if !Self::drain_to(&output.queue, 0, Duration::from_millis(10)) {
+            if Self::drain_to(&output.queue, 0, Duration::from_millis(10), &self.health)
+                != DrainOutcome::Drained
+            {
                 output.queue.clear();
             }
+            Self::play_out_silence(&output.queue, Self::SILENT_FILLS, Self::SILENCE_TIMEOUT);
             // the device stops asking for samples while nothing plays
             let _ = output.stream.pause();
         }
@@ -594,19 +733,33 @@ impl Sink for SpectrumSink {
                 position: 0,
             }
         };
+        // seeked: what is queued is from before the new position
+        if self.health.take_flush() {
+            output.queue.clear();
+        }
         output.queue.push(chunk, &mut self.spent);
         // what the device has played, freed here; the list keeps its room
         self.spent.clear();
 
         // the same bounded queue as librespot's rodio backend, refilled in
         // batches rather than one packet per wake.
-        if output.queue.len() > Self::QUEUE_HIGH_WATER
-            && !Self::drain_to(&output.queue, Self::QUEUE_LOW_WATER, Self::QUEUE_POLL)
-        {
-            self.mark_stalled();
-            return Err(SinkError::OnWrite(
-                "the audio output stopped accepting samples".to_owned(),
-            ));
+        if output.queue.len() > Self::QUEUE_HIGH_WATER {
+            match Self::drain_to(
+                &output.queue,
+                Self::QUEUE_LOW_WATER,
+                Self::QUEUE_POLL,
+                &self.health,
+            ) {
+                // interrupted: a control action is waiting to be read on the
+                // player thread's next turn; keep the stream and let it run.
+                DrainOutcome::Drained | DrainOutcome::Interrupted => {}
+                DrainOutcome::TimedOut => {
+                    self.mark_stalled();
+                    return Err(SinkError::OnWrite(
+                        "the audio output stopped accepting samples".to_owned(),
+                    ));
+                }
+            }
         }
 
         Ok(())
@@ -1101,10 +1254,14 @@ fn logarithmic_band_ranges() -> [BandRange; BAND_COUNT] {
 #[cfg(test)]
 mod tests {
     use super::{
-        ANALYSIS_SAMPLE_COUNT, AnalyzedSource, BAND_COUNT, BASS_FFT_SIZE, FftResolution, HOP_SIZE,
-        MAIN_FFT_SIZE, NUM_CHANNELS, Ordering, PlayQueue, PlayedChunk, RateConverter, SAMPLE_RATE,
-        SharedSpectrum, SpectrumAnalyzer, SpectrumSink,
+        ANALYSIS_SAMPLE_COUNT, AnalyzedSource, BAND_COUNT, BASS_FFT_SIZE, DrainOutcome,
+        FftResolution, HOP_SIZE, MAIN_FFT_SIZE, NUM_CHANNELS, Ordering, OutputHealth, OutputLead,
+        PlayQueue, PlayedChunk, RateConverter, SAMPLE_RATE, SharedSpectrum, SpectrumAnalyzer,
+        SpectrumSink,
     };
+    use std::sync::{Arc, atomic::AtomicBool};
+    use std::thread;
+    use std::time::{Duration, Instant};
 
     fn band_for_frequency(analyzer: &SpectrumAnalyzer, frequency: f32) -> usize {
         analyzer
@@ -1119,6 +1276,36 @@ mod tests {
                 (range.lower_bin..=range.upper_bin).contains(&bin)
             })
             .expect("frequency should be covered by the visualizer")
+    }
+
+    #[test]
+    fn the_lead_is_what_the_device_has_yet_to_play() {
+        let lead = OutputLead::default();
+        lead.set_rate(48_000);
+        let queue = PlayQueue {
+            lead: lead.clone(),
+            ..PlayQueue::default()
+        };
+        let chunk = |frames: usize| PlayedChunk::Plain {
+            samples: vec![0.0; frames * NUM_CHANNELS as usize],
+            position: 0,
+        };
+        let mut spent = Vec::new();
+        queue.push(chunk(4_800), &mut spent);
+        queue.push(chunk(4_800), &mut spent);
+        assert_eq!(lead.ms(), 200);
+
+        // part of the first chunk played
+        queue.fill(&mut vec![0.0; 2_400 * NUM_CHANNELS as usize]);
+        assert_eq!(lead.ms(), 150);
+
+        // asking for more than is left leaves none, and no underflow
+        queue.fill(&mut vec![0.0; 20_000 * NUM_CHANNELS as usize]);
+        assert_eq!(lead.ms(), 0);
+
+        queue.push(chunk(4_800), &mut spent);
+        queue.clear();
+        assert_eq!(lead.ms(), 0);
     }
 
     #[test]
@@ -1306,6 +1493,94 @@ mod tests {
         assert!(maximum - minimum > 0.22, "{motion:?}");
         assert!(largest_step > 0.04, "{motion:?}");
         assert!(largest_step < 0.22, "{motion:?}");
+    }
+
+    #[test]
+    fn interrupt_stops_a_slow_drain_at_once() {
+        // a queue that nothing is consuming: on its own it would only return
+        // after the 2 s stall timeout.
+        let queue = PlayQueue::default();
+        let mut spent = Vec::new();
+        queue.push(
+            PlayedChunk::Plain {
+                samples: vec![0.0; 8],
+                position: 0,
+            },
+            &mut spent,
+        );
+        assert!(queue.len() > 0);
+
+        let health = OutputHealth::new();
+        health.interrupt();
+
+        let started = Instant::now();
+        let outcome = SpectrumSink::drain_to(&queue, 0, Duration::from_millis(10), &health);
+        assert_eq!(outcome, DrainOutcome::Interrupted);
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "interrupt should return at once, took {:?}",
+            started.elapsed()
+        );
+        // one-shot: the flag is consumed, so ordinary playback resumes.
+        assert!(!health.take_interrupt());
+    }
+
+    #[test]
+    fn a_flush_empties_a_full_queue_at_once() {
+        // queued audio from before a seek, with nothing playing it down
+        let queue = PlayQueue::default();
+        let mut spent = Vec::new();
+        for _ in 0..SpectrumSink::QUEUE_HIGH_WATER + 1 {
+            queue.push(
+                PlayedChunk::Plain {
+                    samples: vec![0.0; 8],
+                    position: 0,
+                },
+                &mut spent,
+            );
+        }
+        let health = OutputHealth::new();
+        health.request_flush();
+
+        let started = Instant::now();
+        let outcome = SpectrumSink::drain_to(
+            &queue,
+            SpectrumSink::QUEUE_LOW_WATER,
+            SpectrumSink::QUEUE_POLL,
+            &health,
+        );
+        assert_eq!(outcome, DrainOutcome::Drained);
+        assert_eq!(queue.len(), 0);
+        assert!(started.elapsed() < Duration::from_millis(100));
+        // one-shot
+        assert!(!health.take_flush());
+    }
+
+    #[test]
+    fn a_stop_lets_the_device_take_silence_first() {
+        let queue = Arc::new(PlayQueue::default());
+        let device = Arc::clone(&queue);
+        let running = Arc::new(AtomicBool::new(true));
+        let still_running = Arc::clone(&running);
+        let player = thread::spawn(move || {
+            let mut out = vec![1.0_f32; 64];
+            while still_running.load(Ordering::Acquire) {
+                device.fill(&mut out);
+                // nothing queued: the device is handed silence
+                assert!(out.iter().all(|sample| *sample == 0.0));
+                thread::sleep(Duration::from_millis(2));
+            }
+        });
+        let before = queue.fills.load(Ordering::Acquire);
+        SpectrumSink::play_out_silence(&queue, 4, Duration::from_secs(1));
+        assert!(queue.fills.load(Ordering::Acquire) >= before + 4);
+        running.store(false, Ordering::Release);
+        player.join().unwrap();
+
+        // a device that has stopped asking holds a stop up only so long
+        let started = Instant::now();
+        SpectrumSink::play_out_silence(&queue, 4, Duration::from_millis(50));
+        assert!(started.elapsed() < Duration::from_millis(150));
     }
 
     #[test]

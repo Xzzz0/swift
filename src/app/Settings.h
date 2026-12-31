@@ -9,7 +9,7 @@
 class QQmlEngine;
 class QJSEngine;
 
-namespace swiftify {
+namespace swift {
 
 /// the app's preferences, under the macos app's key names and defaults
 /// (AppDesign.swift) so the two read the same way. stores that keep their own
@@ -35,6 +35,8 @@ class Settings : public QObject {
     /// how much of the songs streamed is kept, so playing one again needs no
     /// download: 500, 1000 or 2000 megabytes
     Q_PROPERTY(int songCacheMegabytes READ songCacheMegabytes WRITE setSongCacheMegabytes NOTIFY songCacheMegabytesChanged FINAL)
+    /// the small player in the screen's corner when the song changes while swift is in the background
+    Q_PROPERTY(bool songPopup READ songPopup WRITE setSongPopup NOTIFY songPopupChanged FINAL)
     Q_PROPERTY(bool livingBackdrop READ livingBackdrop WRITE setLivingBackdrop NOTIFY livingBackdropChanged FINAL)
     Q_PROPERTY(double backdropBlur READ backdropBlur WRITE setBackdropBlur NOTIFY backdropBlurChanged FINAL)
     Q_PROPERTY(double backdropReactivity READ backdropReactivity WRITE setBackdropReactivity NOTIFY backdropReactivityChanged FINAL)
@@ -49,10 +51,17 @@ class Settings : public QObject {
     /// shape a plain circle, but for the favourite songs' heart
     Q_PROPERTY(bool noShapes READ noShapes WRITE setNoShapes NOTIFY noShapesChanged FINAL)
     /// "system" (a Matugen scheme), "builtin", or a theme id
+    /// the player bar in the playing cover's tones rather than the theme's
+    Q_PROPERTY(bool playerBarCoverColors READ playerBarCoverColors WRITE setPlayerBarCoverColors NOTIFY playerBarCoverColorsChanged FINAL)
     Q_PROPERTY(QString themeSource READ themeSource WRITE setThemeSource NOTIFY themeSourceChanged FINAL)
     /// "system", "light" or "dark"; selects a variant when Matugen provides both
     Q_PROPERTY(QString themeMode READ themeMode WRITE setThemeMode NOTIFY themeModeChanged FINAL)
     Q_PROPERTY(QString matugenColorsPath READ matugenColorsPath WRITE setMatugenColorsPath NOTIFY matugenColorsPathChanged FINAL)
+    /// where .lrc files for spotify's songs are kept, for those spotify has
+    /// no lyrics for. empty: none
+    Q_PROPERTY(QString lyricsFolder READ lyricsFolder WRITE setLyricsFolder NOTIFY lyricsFolderChanged FINAL)
+    /// lyrics timed word by word looked up online (netease) when no .lrc has them
+    Q_PROPERTY(bool onlineWordLyrics READ onlineWordLyrics WRITE setOnlineWordLyrics NOTIFY onlineWordLyricsChanged FINAL)
     Q_PROPERTY(bool showWindowControls READ showWindowControls WRITE setShowWindowControls NOTIFY showWindowControlsChanged FINAL)
     Q_PROPERTY(bool windowControlsOnRight READ windowControlsOnRight WRITE setWindowControlsOnRight NOTIFY windowControlsOnRightChanged FINAL)
     Q_PROPERTY(bool nativeTitleBar READ nativeTitleBar WRITE setNativeTitleBar NOTIFY nativeTitleBarChanged FINAL)
@@ -64,7 +73,7 @@ class Settings : public QObject {
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged FINAL)
 
 public:
-    /// the default file, ~/.config/Swiftify/Swiftify.conf. no default argument:
+    /// the default file, ~/.config/Swift/Swift.conf. no default argument:
     /// qml builds a singleton with a default constructor in preference to
     /// create(), and would end up with an instance of its own
     explicit Settings(QObject *parent);
@@ -75,8 +84,8 @@ public:
     static Settings *instance();
     static Settings *create(QQmlEngine *, QJSEngine *);
 
-    QVariant value(const QString &key, const QVariant &fallback = {}) const;
-    void setValue(const QString &key, const QVariant &value);
+    Q_INVOKABLE QVariant value(const QString &key, const QVariant &fallback = {}) const;
+    Q_INVOKABLE void setValue(const QString &key, const QVariant &value);
     void remove(const QString &key);
     bool contains(const QString &key) const;
     void sync();
@@ -114,6 +123,8 @@ public:
     int crossfadeDurationSeconds() const { return m_crossfadeDurationSeconds; }
     void setCrossfadeDurationSeconds(int value);
     /// animate the immersive background with the music
+    bool songPopup() const { return m_songPopup; }
+    void setSongPopup(bool value);
     bool livingBackdrop() const { return m_livingBackdrop; }
     void setLivingBackdrop(bool value);
     double backdropBlur() const { return m_backdropBlur; }
@@ -140,6 +151,8 @@ public:
     void setPerformanceMode(bool value);
     bool noShapes() const { return m_noShapes; }
     void setNoShapes(bool value);
+    bool playerBarCoverColors() const { return m_playerBarCoverColors; }
+    void setPlayerBarCoverColors(bool value);
     /// system follows a discovered or explicitly selected Matugen scheme
     QString themeSource() const { return m_themeSource; }
     void setThemeSource(const QString &value);
@@ -148,6 +161,10 @@ public:
     /// empty discovers Matugen JSON in common config/cache locations
     QString matugenColorsPath() const { return m_matugenColorsPath; }
     void setMatugenColorsPath(const QString &value);
+    QString lyricsFolder() const { return m_lyricsFolder; }
+    void setLyricsFolder(const QString &value);
+    bool onlineWordLyrics() const { return m_onlineWordLyrics; }
+    void setOnlineWordLyrics(bool value);
     /// linux only. minimise, maximise and close in the top bar
     bool showWindowControls() const { return m_showWindowControls; }
     void setShowWindowControls(bool value);
@@ -180,6 +197,7 @@ signals:
     void crossfadeEnabledChanged();
     void crossfadeDurationSecondsChanged();
     void songCacheMegabytesChanged();
+    void songPopupChanged();
     void livingBackdropChanged();
     void backdropBlurChanged();
     void backdropReactivityChanged();
@@ -191,9 +209,12 @@ signals:
     void reduceMotionChanged();
     void performanceModeChanged();
     void noShapesChanged();
+    void playerBarCoverColorsChanged();
     void themeSourceChanged();
     void themeModeChanged();
     void matugenColorsPathChanged();
+    void lyricsFolderChanged();
+    void onlineWordLyricsChanged();
     void showWindowControlsChanged();
     void windowControlsOnRightChanged();
     void nativeTitleBarChanged();
@@ -220,6 +241,7 @@ private:
     bool m_crossfadeEnabled = false;
     int m_crossfadeDurationSeconds = 5;
     int m_songCacheMegabytes = 1000;
+    bool m_songPopup = true;
     bool m_livingBackdrop = true;
     double m_backdropBlur = 16.0;
     double m_backdropReactivity = 0.3;
@@ -231,9 +253,12 @@ private:
     bool m_reduceMotion = false;
     bool m_performanceMode = false;
     bool m_noShapes = false;
+    bool m_playerBarCoverColors = true;
     QString m_themeSource = QStringLiteral("spotify");
     QString m_themeMode = QStringLiteral("system");
     QString m_matugenColorsPath = QString();
+    QString m_lyricsFolder;
+    bool m_onlineWordLyrics = true;
     bool m_showWindowControls = true;
     bool m_windowControlsOnRight = false;
 #ifdef Q_OS_WIN
@@ -248,4 +273,4 @@ private:
     QString m_language = QStringLiteral("system");
 };
 
-} // namespace swiftify
+} // namespace swift

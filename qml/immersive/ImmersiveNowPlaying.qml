@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
-import Swiftify
+import Swift
 
 // the immersive player's left side (FullscreenNowPlaying): the cover with its
 // glow, inside the ring visualizer when that is on, then the song, the seek
@@ -20,7 +20,11 @@ Item {
     /// round inside the ring, or round on its own with visualizers off
     readonly property bool roundCover: showsRing || ((!Settings.visualizersEnabled || !Settings.immersiveVisualizer) && Settings.roundArtwork)
     readonly property bool compactHorizontal: layout.contentHeight < 460
-    property real artworkSize: compactHorizontal ? Math.min(240, Math.max(0, layout.contentHeight - 16), width * 0.36)
+    /// the width it is given, handed in as a plain value: read off its own
+    /// width, the cover's size set that width's binding working out midway
+    /// through, which changed the layout it was reading, a binding loop
+    property real availableWidth: width
+    property real artworkSize: compactHorizontal ? Math.min(240, Math.max(0, layout.contentHeight - 16), availableWidth * 0.36)
                                                  : layout.artworkSize
     readonly property real innerSize: showsRing ? artworkSize * ring.innerRadiusRatio : artworkSize
     readonly property real artworkRadius: Math.max(18, innerSize * 0.055)

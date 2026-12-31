@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Effects
-import Swiftify
+import Swift
 
 // Listen Now (MusicHomeView)
 Flickable {
@@ -58,7 +58,7 @@ Flickable {
             spacing: 6
 
             TitleText {
-                text: "Swiftify"
+                text: "Swift"
                 font.pixelSize: Appearance.fontSize.display
                 font.weight: Font.Bold
                 font.letterSpacing: -0.8
@@ -393,7 +393,8 @@ Flickable {
             onScreen: root.reaches(column.y + y, height, 0)
             nearScreen: root.reaches(column.y + y, height, root.height / 2)
             Reveal.shown: Library.recentlyPlayed.count > 0
-            title: qsTr("Recently Played")
+            // jellyfin fills the row up with what was added last (JellyfinApi::recentlyPlayed)
+            title: Jellyfin.active ? qsTr("Recently Played and Added") : qsTr("Recently Played")
             symbol: "history"
             iconShape: "clamShell"
             model: Library.recentlyPlayed

@@ -8,11 +8,12 @@
 #include <QPointF>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
+#include <QRect>
 
 class QQmlEngine;
 class QJSEngine;
 
-namespace swiftify {
+namespace swift {
 
 /// app-wide requests that come from outside the windows: the media session,
 /// a second launch, the tray, the dock. the qml shell carries them out.
@@ -43,7 +44,7 @@ class AppController : public QObject {
     /// close first, and a window that hides instead would cancel the quit
     Q_PROPERTY(bool quitting READ isQuitting NOTIFY quittingChanged FINAL)
     /// the clock what turns with the music follows (UiState sets its speed)
-    Q_PROPERTY(swiftify::AmbientClock *spinClock READ spinClock CONSTANT FINAL)
+    Q_PROPERTY(swift::AmbientClock *spinClock READ spinClock CONSTANT FINAL)
 
 public:
     /// no default argument: qml builds a singleton with a default constructor
@@ -100,6 +101,12 @@ public:
     Q_INVOKABLE void copyToClipboard(const QString &text) const;
     Q_INVOKABLE void openUrl(const QString &url) const;
     Q_INVOKABLE void setNativeTitleBar(QObject *target, bool enabled) const;
+    /// keeps the window over every other one, as the mini player does
+    Q_INVOKABLE void setKeepAbove(QObject *target, bool above) const;
+    /// makes a not-yet-shown window a focusless overlay pinned flush to the
+    /// screen's top right corner, top points down from it; on wayland only
+    /// input, in window points, takes the pointer
+    Q_INVOKABLE void pinOverlay(QObject *target, int top, const QRect &input) const;
 
 signals:
     void raiseRequested();
@@ -130,4 +137,4 @@ private:
     bool m_quitting = false;
 };
 
-} // namespace swiftify
+} // namespace swift

@@ -5,6 +5,7 @@
 #include <QCache>
 #include <QColor>
 #include <QList>
+#include <QSet>
 #include <QObject>
 #include <QUrl>
 #include <QVariantAnimation>
@@ -13,7 +14,7 @@
 class QQmlEngine;
 class QJSEngine;
 
-namespace swiftify {
+namespace swift {
 
 class ArtworkCache;
 class PlaybackController;
@@ -33,12 +34,14 @@ class PlayerStyle : public QObject {
 
     Q_PROPERTY(QList<QColor> palette READ palette NOTIFY paletteChanged FINAL)
     Q_PROPERTY(QList<qreal> weights READ weights NOTIFY paletteChanged FINAL)
+    /// where the palette is heading, before any fade has got there
+    Q_PROPERTY(QList<QColor> targetPalette READ targetPalette NOTIFY paletteChanged FINAL)
     Q_PROPERTY(QColor primary READ primary NOTIFY paletteChanged FINAL)
     Q_PROPERTY(QColor secondary READ secondary NOTIFY paletteChanged FINAL)
     /// follows the app's light or dark
-    Q_PROPERTY(swiftify::MaterialScheme *scheme READ scheme CONSTANT FINAL)
+    Q_PROPERTY(swift::MaterialScheme *scheme READ scheme CONSTANT FINAL)
     /// always dark, for the immersive player
-    Q_PROPERTY(swiftify::MaterialScheme *darkScheme READ darkScheme CONSTANT FINAL)
+    Q_PROPERTY(swift::MaterialScheme *darkScheme READ darkScheme CONSTANT FINAL)
 
 public:
     PlayerStyle(PlaybackController *player, Theme *theme, ArtworkCache *artwork, QObject *parent = nullptr);
@@ -49,6 +52,7 @@ public:
 
     QList<QColor> palette() const { return m_palette; }
     QList<qreal> weights() const { return m_weights; }
+    QList<QColor> targetPalette() const { return m_to.palette; }
     QColor primary() const { return m_palette.value(0); }
     QColor secondary() const { return m_palette.value(1); }
     MaterialScheme *scheme() const { return m_scheme; }
@@ -56,6 +60,9 @@ public:
 
 signals:
     void paletteChanged();
+    /// the palette has a new destination: a new cover's (sweep, the backdrop
+    /// pours it in) or the theme reseeded (no sweep, it is simply there)
+    void retargeted(bool sweep);
 
 private:
     struct Target {
@@ -66,6 +73,12 @@ private:
     };
 
     void artworkChanged();
+    /// works out a cover's colours into m_targets; takes them up if it is
+    /// still the playing one by then
+    void resolve(const QUrl &url);
+    /// the songs a skip either way would reach, worked out ahead, so their
+    /// colours are there the moment the button is pressed
+    void prewarm();
     /// the selected theme's colours, for a song with no cover, one that will
     /// not load, or nothing playing
     void adoptFallback();
@@ -84,6 +97,7 @@ private:
     QUrl m_artworkUrl;
     /// each cover's colours, for the theme's light or dark at the time
     QCache<QUrl, Target> m_targets {128};
+    QSet<QUrl> m_resolving;
     Target m_fallback;
     /// showing the theme's colours rather than a cover's
     bool m_onFallback = true;
@@ -95,4 +109,4 @@ private:
     QVariantAnimation m_transition;
 };
 
-} // namespace swiftify
+} // namespace swift

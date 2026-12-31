@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import Qt.labs.platform as Platform
-import Swiftify
+import Swift
 
 // the main window: drawer, a content sheet with the top bar and the page, the
 // inspector beside it, and the player floating over the bottom.
@@ -15,16 +15,65 @@ ApplicationWindow {
     readonly property real zoom: Settings.zoom
     readonly property real layoutWidth: width / zoom
     readonly property real layoutHeight: height / zoom
-    readonly property real effectiveSidebarWidth: Math.max(132, Math.min(sidebarWidth, layoutWidth * 0.28))
+    /// too narrow for the drawer's names: it folds to a rail of icons
+    readonly property bool sidebarRail: layoutWidth < 820
+    readonly property real effectiveSidebarWidth: sidebarRail ? 64 : Math.max(132, Math.min(sidebarWidth, layoutWidth * 0.28))
+    /// too small for the library: the window is a mini player, kept over the
+    /// others. a little apart going in and out, so it does not flicker at the edge
+    property bool mini: false
+    function updateMini() {
+        mini = mini ? layoutWidth < 480 || layoutHeight < 320 : layoutWidth < 460 || layoutHeight < 300
+    }
+    onLayoutWidthChanged: updateMini()
+    onLayoutHeightChanged: updateMini()
+    onMiniChanged: {
+        if (mini) {
+            UiState.immersiveOpen = false
+        }
+        keepAboveSync.restart()
+    }
+    onVisibleChanged: if (visible && mini) keepAboveSync.restart()
+    property bool keptAbove: false
+    // a moment on, so a window just shown is already known to the compositor
+    Timer {
+        id: keepAboveSync
+        interval: 300
+        onTriggered: {
+            if (window.mini || window.keptAbove) {
+                App.setKeepAbove(window, window.mini)
+                window.keptAbove = window.mini
+            }
+        }
+    }
+    /// linux: the app draws its whole frame, its edges to resize by included
+    readonly property bool drawsOwnFrame: !App.macOS && !App.windows
     readonly property bool inAppWindowControls: !App.macOS && (App.windows ? !Settings.nativeTitleBar : Settings.showWindowControls)
     /// the strip the traffic lights sit in, kept clear above the sidebar
     readonly property real titleBarInset: App.macOS ? Math.max(28, shell.SafeArea.margins.top)
                                                  : inAppWindowControls && !Settings.windowControlsOnRight ? 36 : 0
 
-    width: 1280
-    height: 780
-    minimumWidth: Math.ceil(526 * zoom)
-    minimumHeight: Math.ceil(410 * zoom)
+    // as big as it was left; ini settings read back as text
+    width: Number(Settings.value("window/width", 1280))
+    height: Number(Settings.value("window/height", 780))
+    minimumWidth: Math.ceil(300 * zoom)
+    minimumHeight: Math.ceil(130 * zoom)
+
+    // the size is kept as it was last left windowed, and whether it was
+    // maximised; minimised, hidden or full screen leave both as they were
+    Timer {
+        id: sizeSave
+        interval: 500
+        onTriggered: {
+            if (window.visibility === Window.Windowed) {
+                Settings.setValue("window/width", window.width)
+                Settings.setValue("window/height", window.height)
+                Settings.setValue("window/maximized", false)
+            } else if (window.visibility === Window.Maximized) {
+                Settings.setValue("window/maximized", true)
+            }
+        }
+    }
+    onVisibilityChanged: sizeSave.restart()
     readonly property bool rightPanelFits: layoutWidth - effectiveSidebarWidth - Appearance.sizes.sideSheetWidth - 32 >= 404
 
     function closeCrowdedPanels() {
@@ -38,7 +87,7 @@ ApplicationWindow {
         target: Player
         function onPanelsChanged() { window.closeCrowdedPanels() }
     }
-    title: "Swiftify"
+    title: "Swift"
     // on linux the app draws its whole frame. on macos the content runs under
     // a transparent title bar that keeps the traffic lights and nothing else.
     flags: App.macOS ? Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
@@ -59,6 +108,10 @@ ApplicationWindow {
     Component.onCompleted: {
         if (App.windows) App.setNativeTitleBar(window, Settings.nativeTitleBar)
         findZoomedItems()
+        updateMini()
+        if (String(Settings.value("window/maximized", false)) === "true") {
+            Qt.callLater(window.showMaximized)
+        }
     }
 
     Connections {
@@ -111,6 +164,11 @@ ApplicationWindow {
     }
 
     Connections {
+        target: Jam
+        function onSongAdded(song: song) { toast.show(qsTr("Added “%1” to the jam").arg(song.name)) }
+    }
+
+    Connections {
         target: UiState
         function onToastRequested(message: string) { toast.show(message) }
         function onDeletePlaylistRequested(playlist: playlist) {
@@ -134,6 +192,9 @@ ApplicationWindow {
             trackEditor.active = true
             const editor = trackEditor.item as LocalTrackEditor
             editor.openFor(song)
+        }
+        function onAddLyricsFileRequested(song: song) {
+            lyricsPicker.pickFor(song)
         }
         function onSettingsRequested() {
             // the settings show over this window: it comes back first, from
@@ -207,8 +268,8 @@ ApplicationWindow {
         }
     }
     onZoomChanged: fitAllZoomed()
-    onWidthChanged: fitAllZoomed()
-    onHeightChanged: fitAllZoomed()
+    onWidthChanged: { fitAllZoomed(); sizeSave.restart() }
+    onHeightChanged: { fitAllZoomed(); sizeSave.restart() }
     Instantiator {
         model: window.zoomedItems
         delegate: Connections {
@@ -229,7 +290,7 @@ ApplicationWindow {
         id: shell
         anchors.fill: parent
         // nothing under the opaque immersive player is drawn, or animates
-        visible: window.onScreen && !Session.evaluatingStoredLogin && window.immersiveReveal < 1
+        visible: window.onScreen && !Session.evaluatingStoredLogin && window.immersiveReveal < 1 && !window.mini
 
         // the top edge moves the window, as a title bar would: the gutter
         // above the page and, on macos, the traffic lights' strip. it sits
@@ -256,6 +317,7 @@ ApplicationWindow {
             anchors.topMargin: 8 + window.titleBarInset
             anchors.leftMargin: 8
             width: window.effectiveSidebarWidth
+            rail: window.sidebarRail
         }
 
         // drag the drawer's edge to resize it, within the mac app's 205-270
@@ -264,6 +326,7 @@ ApplicationWindow {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             width: 8
+            enabled: !window.sidebarRail
             cursorShape: Qt.SizeHorCursor
             property real startX
             property real startWidth
@@ -510,6 +573,12 @@ ApplicationWindow {
     Connections {
         target: UiState
         function onImmersiveOpenChanged() {
+            // the mini player has no room for it: asked for there (a key,
+            // the tray), it stayed open unseen, and was there on growing back
+            if (UiState.immersiveOpen && window.mini) {
+                UiState.immersiveOpen = false
+                return
+            }
             if (UiState.immersiveOpen) {
                 // with no shapes it opens through a plain circle
                 window.revealShape = Settings.noShapes ? "circle"
@@ -676,10 +745,57 @@ ApplicationWindow {
         objectName: "appWindowControls"
         x: Settings.windowControlsOnRight ? parent.width - width - 12 : 12
         y: 8
-        visible: window.inAppWindowControls
+        visible: window.inAppWindowControls && !window.mini
         compact: true
         scheme: window.immersiveReveal > 0 ? PlayerStyle.darkScheme : Appearance.colors
         window: window
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: window.mini && window.onScreen && !Session.evaluatingStoredLogin
+        sourceComponent: MiniPlayer {}
+    }
+
+    // the song popup in the screen's corner, while swift is in the background
+    NowPlayingPopup {
+        owner: window
+    }
+
+    // the edges and corners to pull, which a window without the system's
+    // frame does not have otherwise; the compositor does the resizing
+    Item {
+        anchors.fill: parent
+        visible: window.drawsOwnFrame && window.visibility === Window.Windowed
+
+        ResizeGrip { edges: Qt.LeftEdge }
+        ResizeGrip { edges: Qt.RightEdge }
+        ResizeGrip { edges: Qt.TopEdge }
+        ResizeGrip { edges: Qt.BottomEdge }
+        ResizeGrip { edges: Qt.LeftEdge | Qt.TopEdge }
+        ResizeGrip { edges: Qt.RightEdge | Qt.TopEdge }
+        ResizeGrip { edges: Qt.LeftEdge | Qt.BottomEdge }
+        ResizeGrip { edges: Qt.RightEdge | Qt.BottomEdge }
+    }
+
+    component ResizeGrip: MouseArea {
+        required property int edges
+        readonly property bool atLeft: edges & Qt.LeftEdge
+        readonly property bool atRight: edges & Qt.RightEdge
+        readonly property bool atTop: edges & Qt.TopEdge
+        readonly property bool atBottom: edges & Qt.BottomEdge
+        // the same on screen at any zoom
+        readonly property real grip: 6 / window.zoom
+        readonly property real corner: 16 / window.zoom
+
+        width: atLeft || atRight ? (atTop || atBottom ? corner : grip) : parent.width - 2 * corner
+        height: atTop || atBottom ? (atLeft || atRight ? corner : grip) : parent.height - 2 * corner
+        x: atLeft ? 0 : atRight ? parent.width - width : corner
+        y: atTop ? 0 : atBottom ? parent.height - height : corner
+        cursorShape: (atLeft && atTop) || (atRight && atBottom) ? Qt.SizeFDiagCursor
+                   : (atRight && atTop) || (atLeft && atBottom) ? Qt.SizeBDiagCursor
+                   : atLeft || atRight ? Qt.SizeHorCursor : Qt.SizeVerCursor
+        onPressed: window.startSystemResize(edges)
     }
 
     Toast {
@@ -769,10 +885,10 @@ ApplicationWindow {
     Loader {
         active: App.trayAvailable && (Settings.trayIcon || (App.windows && !window.visible))
         sourceComponent: Platform.SystemTrayIcon {
-            objectName: "swiftifyTrayIcon"
+            objectName: "swiftTrayIcon"
             visible: true
-            icon.source: "qrc:/qt/qml/Swiftify/resources/swiftify-icon.png"
-            tooltip: Player.hasSong ? Player.currentSong.name + " — " + Player.currentSong.artists : "Swiftify"
+            icon.source: "qrc:/qt/qml/Swift/resources/swift-icon.png"
+            tooltip: Player.hasSong ? Player.currentSong.name + " — " + Player.currentSong.artists : "Swift"
             onActivated: (reason) => {
                 if (reason === Platform.SystemTrayIcon.Trigger || reason === Platform.SystemTrayIcon.DoubleClick) {
                     window.reveal()
@@ -781,7 +897,7 @@ ApplicationWindow {
 
             menu: Platform.Menu {
                 Platform.MenuItem {
-                    text: qsTr("Show Swiftify")
+                    text: qsTr("Show Swift")
                     onTriggered: window.reveal()
                 }
                 Platform.MenuItem {
@@ -791,7 +907,7 @@ ApplicationWindow {
                 }
                 Platform.MenuSeparator {}
                 Platform.MenuItem {
-                    text: qsTr("Quit Swiftify")
+                    text: qsTr("Quit Swift")
                     onTriggered: App.quit()
                 }
             }
@@ -837,6 +953,10 @@ ApplicationWindow {
 
     SongOptionsMenu {
         id: songMenu
+    }
+
+    LyricsPicker {
+        id: lyricsPicker
     }
 
     Shortcut { sequence: "Space"; enabled: Player.hasSong; onActivated: Player.togglePlayback() }

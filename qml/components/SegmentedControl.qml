@@ -1,6 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Swiftify
+import Swift
 
 // material 3 segmented buttons, drawn the way end4 draws its tab groups: a
 // pill track, and the choice as a filled pill that slides to the chosen
@@ -21,6 +21,9 @@ Item {
     property real iconSize: 20
     /// 0 sizes each segment to its content
     property real segmentWidth: 0
+    /// a segment with only a glyph unfolds sideways under the pointer to
+    /// show its name, in place of a tooltip
+    property bool expandOnHover: false
     readonly property real inset: 4
 
     /// a segment was chosen; the owner decides whether currentIndex follows
@@ -40,12 +43,45 @@ Item {
     Component.onCompleted: {
         placedIndex = currentIndex
         selectedSegment = currentIndex >= 0 ? repeater.itemAt(currentIndex) : null
-        Qt.callLater(() => root.built = true)
+        // a page replaced as soon as it was built takes this with it
+        Qt.callLater(() => {
+            if (root)
+                root.built = true
+        })
     }
     onCurrentIndexChanged: {
-        sliding = built && placedIndex >= 0 && currentIndex >= 0
+        const slides = built && placedIndex >= 0 && currentIndex >= 0
+        // it sets off from wherever it is now, even halfway along a slide
+        fromX = indicator.x
+        fromWidth = indicator.width
         placedIndex = currentIndex
         selectedSegment = currentIndex >= 0 ? repeater.itemAt(currentIndex) : null
+        if (slides) {
+            // restarting stops it first, and a stop ends the slide
+            slide.restart()
+            sliding = true
+        } else {
+            slide.stop()
+            sliding = false
+        }
+    }
+    // the pill slides from where it set off to the chosen segment wherever
+    // that is now: segments unfolding under the pointer move it on the way,
+    // which restarted a slide aimed at each of its places, and the pill
+    // wobbled after it
+    property real fromX: 0
+    property real fromWidth: 0
+    property real progress: 1
+    NumberAnimation {
+        id: slide
+        target: root
+        property: "progress"
+        from: 0
+        to: 1
+        duration: Appearance.motion(500)
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: Appearance.curves.expressiveDefaultSpatial
+        onStopped: root.sliding = false
     }
 
     Rectangle {
@@ -105,22 +141,16 @@ Item {
 
         readonly property Item target: root.selectedSegment
 
+        readonly property real targetX: target ? row.x + target.x : 0
+        readonly property real targetWidth: target ? target.width : 0
+
         visible: target !== null
-        x: target ? row.x + target.x : 0
+        x: root.sliding ? root.fromX + (targetX - root.fromX) * root.progress : targetX
         y: root.inset
-        width: target ? target.width : 0
+        width: root.sliding ? root.fromWidth + (targetWidth - root.fromWidth) * root.progress : targetWidth
         height: root.segmentHeight
         radius: height / 2
         color: root.indicatorColor
-
-        Behavior on x {
-            enabled: root.sliding
-            ElementMove {}
-        }
-        Behavior on width {
-            enabled: root.sliding
-            ElementMove {}
-        }
     }
 
     Row {
@@ -159,17 +189,55 @@ Item {
                 // its tint and ripple are drawn under the pill (tints)
                 colBackgroundHover: "transparent"
                 rippleEnabled: false
-                tooltip: modelData.tooltip
+                tooltip: root.expandOnHover ? "" : modelData.tooltip
                 onClicked: root.activated(index)
+                // unfolds to show its name while the pointer is on it
+                readonly property bool unfolded: root.expandOnHover && hovered && modelData.text.length === 0
+                                                 && modelData.tooltip.length > 0
 
                 contentItem: Item {
-                    implicitWidth: content.implicitWidth
+                    // the name sits beside the row, not in it: a row passes
+                    // over what starts with no width, and the name starts folded
+                    implicitWidth: content.implicitWidth + nameBox.width
                     implicitHeight: content.implicitHeight
+
+                    // the name, unfolding beside the glyph
+                    Item {
+                        id: nameBox
+                        objectName: "segmentName"
+                        x: content.x + content.width
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: root.expandOnHover && width > 0.5
+                        clip: true
+                        width: segment.unfolded ? name.implicitWidth : 0
+                        height: name.implicitHeight
+
+                        Behavior on width {
+                            enabled: !Appearance.reduceMotion
+                            ElementMove {}
+                        }
+
+                        StyledText {
+                            id: name
+                            leftPadding: 7
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: segment.modelData.tooltip
+                            font.pixelSize: Appearance.fontSize.smallie
+                            font.weight: Font.Medium
+                            color: segment.foreground
+                            opacity: segment.unfolded ? 1 : 0
+
+                            Behavior on opacity {
+                                NumberAnimation { duration: Appearance.duration(160) }
+                            }
+                        }
+                    }
 
                     Row {
                         id: content
-                        anchors.centerIn: parent
-                        spacing: 6
+                        x: (parent.width - parent.implicitWidth) / 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: segment.modelData.text.length > 0 ? 6 : 0
 
                         MaterialSymbol {
                             anchors.verticalCenter: parent.verticalCenter

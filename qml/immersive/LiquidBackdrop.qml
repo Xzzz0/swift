@@ -1,6 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Swiftify
+import Swift
 
 // the immersive player's backdrop (ArtworkBackdrop): the cover's palette
 // poured into a slow fluid that swells with the bass. the field is drawn
@@ -24,9 +24,49 @@ Item {
     readonly property size textureSize: Qt.size(Math.max(1, Math.ceil(width * renderScale)),
                                                 Math.max(1, Math.ceil(height * renderScale)))
 
-    function shade(index: int): color {
-        const palette = PlayerStyle.palette
+    function shadeOf(palette: var, index: int): color {
         return palette.length > 0 ? palette[index % palette.length] : Appearance.colors.primary
+    }
+
+    // a new cover's colours wipe over the old ones the moment they are known
+    // (a skip's neighbours are worked out ahead, so that is the press):
+    // left to right going forward, right to left going back. the wipe shows
+    // the new colours whole, not the fade the rest of the player does.
+    // both lists are set by hand, never bound, so the old ones are still
+    // there when the new arrive
+    property var before: []
+    property var after: []
+    property real sweep: 1
+    property real direction: 1
+
+    Component.onCompleted: {
+        after = PlayerStyle.targetPalette
+        before = after
+    }
+
+    NumberAnimation {
+        id: sweeping
+        target: root
+        property: "sweep"
+        from: 0
+        to: 1
+        duration: 1000
+        easing.type: Easing.OutQuad
+    }
+
+    Connections {
+        target: PlayerStyle
+        function onRetargeted(sweep: bool) {
+            sweeping.stop()
+            // mid-wipe, the next one starts over what was coming in
+            root.before = sweep && !Appearance.reduceMotion ? root.after : PlayerStyle.targetPalette
+            root.after = PlayerStyle.targetPalette
+            root.direction = Player.steppedBack ? -1 : 1
+            root.sweep = 1
+            if (sweep && !Appearance.reduceMotion) {
+                sweeping.restart()
+            }
+        }
     }
 
     BackdropClock {
@@ -50,11 +90,18 @@ Item {
         property real time: root.flows ? clock.time : 37
         property vector4d energy: root.flows ? clock.energy : Qt.vector4d(0, 0, 0, 0)
         property real lead: root.flows ? clock.lead : 0
-        property color c0: root.shade(0)
-        property color c1: root.shade(1)
-        property color c2: root.shade(2)
-        property color c3: root.shade(3)
-        property color c4: root.shade(4)
+        property color c0: root.shadeOf(root.after, 0)
+        property color c1: root.shadeOf(root.after, 1)
+        property color c2: root.shadeOf(root.after, 2)
+        property color c3: root.shadeOf(root.after, 3)
+        property color c4: root.shadeOf(root.after, 4)
+        property color o0: root.shadeOf(root.before, 0)
+        property color o1: root.shadeOf(root.before, 1)
+        property color o2: root.shadeOf(root.before, 2)
+        property color o3: root.shadeOf(root.before, 3)
+        property color o4: root.shadeOf(root.before, 4)
+        property real sweep: root.sweep
+        property real dir: root.direction
 
         fragmentShader: "qrc:/shaders/liquid_backdrop.frag.qsb"
     }

@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
-import Swiftify
+import Swift
 
 // the macos unified toolbar as a material top app bar: back, the open
 // playlist's actions, a search field, and the playback menu. it has no
@@ -15,7 +15,7 @@ Item {
     property bool windowControlsOnRight: false
     property bool inspectorShown: false
     readonly property bool onPlaylist: Library.page === Library.Page.Playlist && Library.selectedPlaylist.valid
-    readonly property bool searching: Session.libraryConnected && Library.page === Library.Page.Search
+    readonly property bool searching: canSearchSpotify && Library.page === Library.Page.Search
     readonly property bool compact: width < 600
     readonly property real buttonSize: width < 420 ? 26 : (compact ? 34 : 46)
     readonly property real searchLeftEdge: back.x + back.width + 8
@@ -23,6 +23,40 @@ Item {
     // Reserve the collapsed field's space even while its overlay is focused.
     readonly property real reservedSearchWidth: Math.max(40, Math.min(340, searchRightEdge - searchLeftEdge - (onPlaylist ? playlistActions.implicitWidth + 8 : 0)))
     readonly property string playlistLink: "https://open.spotify.com/playlist/" + Library.selectedPlaylist.id
+
+    /// with a spotify library the field searches spotify from any page
+    property bool canSearchSpotify: Session.libraryConnected
+    property bool syncingSearch: false
+    onCanSearchSpotifyChanged: syncSearchField()
+
+    /// the field shows the search on the search page, and is empty for a new
+    /// one everywhere else
+    function syncSearchField() {
+        syncingSearch = true;
+        if (canSearchSpotify) {
+            search.text = searching ? Library.searchQuery : "";
+            // a playlist is never left quietly filtered by an earlier find
+            if (Library.playlistFilterQuery.length > 0) {
+                Library.playlistFilterQuery = "";
+            }
+        } else {
+            search.text = onPlaylist ? Library.playlistFilterQuery : "";
+        }
+        syncingSearch = false;
+    }
+
+    onSearchingChanged: syncSearchField()
+    onOnPlaylistChanged: syncSearchField()
+
+    Connections {
+        target: Library
+        // a search started elsewhere, from the history say
+        function onSearchChanged() {
+            if (root.searching && !search.editing && search.text !== Library.searchQuery) {
+                root.syncSearchField();
+            }
+        }
+    }
 
     function focusSearch() {
         if (search.visible) {
@@ -115,7 +149,8 @@ Item {
             }
             ToolbarButton {
                 effect: ToolbarButton.Pop
-                Reveal.shown: !Library.selectedPlaylist.isLocal
+                // a link to spotify's page; a jellyfin playlist has none to hand out
+                Reveal.shown: !Library.selectedPlaylist.isLocal && !Jellyfin.active
                 size: root.buttonSize
                 iconSize: root.compact ? 19 : 26
                 shape: "cookie6"
@@ -228,17 +263,29 @@ Item {
         x: root.searchRightEdge - width
         anchors.verticalCenter: parent.verticalCenter
         z: editing ? 9 : 0
-        Reveal.shown: root.searching || root.onPlaylist
+        // one search for everything, from wherever: typing on any page opens
+        // the search page. without a spotify library there is nothing to
+        // search, and on a playlist it finds in the playlist instead
+        Reveal.shown: root.canSearchSpotify || root.onPlaylist
         width: {
             if (!visible)
                 return 0;
             return editing ? Math.max(40, Math.min(340, root.searchRightEdge - root.searchLeftEdge)) : root.reservedSearchWidth;
         }
-        placeholder: root.searching ? qsTr("Search Spotify") : qsTr("Find in Playlist")
-        text: root.searching ? Library.searchQuery : Library.playlistFilterQuery
+        placeholder: !root.canSearchSpotify ? qsTr("Find in Playlist")
+                     : Jellyfin.active ? qsTr("Search Jellyfin") : qsTr("Search Spotify")
+        Component.onCompleted: root.syncSearchField()
         onTextChanged: {
-            if (root.searching) {
-                Library.searchQuery = text;
+            if (root.syncingSearch) {
+                return;
+            }
+            if (root.canSearchSpotify) {
+                if (Library.searchQuery !== text) {
+                    Library.searchQuery = text;
+                }
+                if (text.length > 0 && !root.searching) {
+                    Library.showSearch();
+                }
             } else if (root.onPlaylist) {
                 Library.playlistFilterQuery = text;
             }
@@ -289,7 +336,7 @@ Item {
                 onTriggered: trackPicker.pickFolder()
             }
             StyledMenuItem {
-                visible: !Library.selectedPlaylist.isLocal
+                visible: !Library.selectedPlaylist.isLocal && !Jellyfin.active
                 height: visible ? implicitHeight : 0
                 text: qsTr("Open in Spotify")
                 symbol: "open_in_new"

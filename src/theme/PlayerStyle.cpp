@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace swiftify {
+namespace swift {
 
 namespace {
 
@@ -44,6 +44,7 @@ PlayerStyle::PlayerStyle(PlaybackController *player, Theme *theme, ArtworkCache 
     step(1.0);
 
     connect(m_player, &PlaybackController::currentSongChanged, this, &PlayerStyle::artworkChanged);
+    connect(m_player, &PlaybackController::queueChanged, this, &PlayerStyle::prewarm);
     // the scheme itself, not the theme's schemeChanged: that only tells of
     // light and dark, and of the desktop's scheme coming or going, not of one
     // theme picked for another
@@ -56,7 +57,11 @@ PlayerStyle::PlayerStyle(PlaybackController *player, Theme *theme, ArtworkCache 
         m_to = m_onFallback ? m_fallback : targetFor(m_to.palette, m_to.weights, dark);
         m_from = m_to;
         step(1.0);
+        emit retargeted(false);
     });
+    // a song restored from the last run is there before this is, with no
+    // change to tell of it: its cover's colours are taken up now
+    artworkChanged();
 }
 
 PlayerStyle::~PlayerStyle()
@@ -94,6 +99,7 @@ PlayerStyle::Target PlayerStyle::targetFor(const WeightedPalette &palette, bool 
 
 void PlayerStyle::artworkChanged()
 {
+    prewarm();
     const QUrl url = m_player->hasSong() ? m_player->currentSong().artworkUrl : QUrl();
     if (url == m_artworkUrl) {
         return;
@@ -108,15 +114,36 @@ void PlayerStyle::artworkChanged()
         retarget(*cached);
         return;
     }
-    // the old palette stays until this resolves, so the accent never flashes.
+    // the old palette stays until this resolves, so the accent never flashes
+    resolve(url);
+}
+
+void PlayerStyle::prewarm()
+{
+    const QList<Song> next = m_player->upNextSongs();
+    const std::optional<Song> previous = m_player->precedingSong();
+    for (const QUrl &url : {next.isEmpty() ? QUrl() : next.first().artworkUrl,
+                            previous ? previous->artworkUrl : QUrl()}) {
+        if (!url.isEmpty() && !m_targets.contains(url)) {
+            resolve(url);
+        }
+    }
+}
+
+void PlayerStyle::resolve(const QUrl &url)
+{
+    if (m_resolving.contains(url)) {
+        return;
+    }
+    m_resolving.insert(url);
     // a cover that will not load or be read gives way to the theme's, not
     // the last song's
     m_artwork->bytes(url, [this, url](const QByteArray &data) {
-        if (url != m_artworkUrl) {
-            return;
-        }
         if (data.isEmpty()) {
-            adoptFallback();
+            m_resolving.remove(url);
+            if (url == m_artworkUrl) {
+                adoptFallback();
+            }
             return;
         }
         const bool dark = m_theme->dark();
@@ -127,6 +154,7 @@ void PlayerStyle::artworkChanged()
             }
             return targetFor(*palette, dark);
         }).then(this, [this, url, dark](const std::optional<Target> &worked) {
+            m_resolving.remove(url);
             if (!worked) {
                 if (url == m_artworkUrl) {
                     adoptFallback();
@@ -176,6 +204,7 @@ void PlayerStyle::retarget(Target target)
     // start from wherever the last fade had got to
     m_from = {m_palette, m_weights, m_scheme->roles(), m_darkScheme->roles()};
     m_to = std::move(target);
+    emit retargeted(true);
     m_transition.stop();
     // during a crossfade the colours change with the sound
     m_transition.setDuration(std::max(600, m_player->crossfadeRemainingMs()));
@@ -198,4 +227,4 @@ void PlayerStyle::step(qreal progress)
     emit paletteChanged();
 }
 
-} // namespace swiftify
+} // namespace swift

@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
-import Swiftify
+import Swift
 
 // the navigation drawer (MusicSidebar): destinations, the two playlist groups
 // and the account. the list of every playlist is virtualized, so a library of
@@ -9,6 +9,8 @@ import Swiftify
 Item {
     id: root
 
+    /// folded to a rail of icons, for a narrow window
+    property bool rail: false
     property playlist menuPlaylist
     readonly property bool menuPlaylistEditable: menuPlaylist.isLocal || menuPlaylist.isCollaborative
         || (Library.profileId.length > 0 && menuPlaylist.ownerId === Library.profileId)
@@ -35,6 +37,7 @@ Item {
             Item { width: 1; height: 8 }
 
             NavigationItem {
+                iconOnly: root.rail
                 width: parent.width
                 text: qsTr("Home")
                 iconShape: "cookie9"
@@ -43,6 +46,7 @@ Item {
                 onClicked: Library.showHome()
             }
             NavigationItem {
+                iconOnly: root.rail
                 width: parent.width
                 text: qsTr("Search")
                 iconShape: "clover4"
@@ -53,9 +57,10 @@ Item {
 
             SectionLabel {
                 width: parent.width
-                text: qsTr("Library")
+                text: root.rail ? "" : qsTr("Library")
             }
             NavigationItem {
+                iconOnly: root.rail
                 width: parent.width
                 text: qsTr("Songs")
                 iconShape: "heart"
@@ -65,6 +70,7 @@ Item {
                 onClicked: Library.showSavedSongs()
             }
             NavigationItem {
+                iconOnly: root.rail
                 width: parent.width
                 text: qsTr("Local Files")
                 iconShape: "clamShell"
@@ -78,8 +84,9 @@ Item {
 
             SectionLabel {
                 width: parent.width
-                text: qsTr("Playlists")
+                text: root.rail ? "" : qsTr("Playlists")
                 trailing: IconButton {
+                    visible: !root.rail
                     symbol: "add"
                     size: 32
                     iconSize: 20
@@ -91,6 +98,7 @@ Item {
             }
 
             NavigationItem {
+                iconOnly: root.rail
                 width: parent.width
                 text: qsTr("Pinned Playlists")
                 iconShape: "flower"
@@ -135,7 +143,7 @@ Item {
                     }
 
                     StyledText {
-                        Reveal.shown: Library.pinnedPlaylists.count === 0
+                        Reveal.shown: Library.pinnedPlaylists.count === 0 && !root.rail
                         leftPadding: 28
                         height: 28
                         text: qsTr("No playlists")
@@ -154,6 +162,7 @@ Item {
             }
 
             NavigationItem {
+                iconOnly: root.rail
                 width: parent.width
                 text: qsTr("All Playlists")
                 iconShape: "bun"
@@ -174,7 +183,7 @@ Item {
             }
 
             StyledText {
-                Reveal.shown: Settings.allPlaylistsExpanded && Library.playlists.count === 0
+                Reveal.shown: Settings.allPlaylistsExpanded && Library.playlists.count === 0 && !root.rail
                 leftPadding: 28
                 height: 28
                 text: qsTr("No playlists")
@@ -247,6 +256,7 @@ Item {
     }
 
     component PlaylistNavItem: NavigationItem {
+        iconOnly: root.rail
         id: item
 
         required property playlist playlist
@@ -307,6 +317,7 @@ Item {
 
     // the settings at the sidebar's foot, the account among them
     NavigationItem {
+        iconOnly: root.rail
         id: settingsButton
         anchors.left: parent.left
         anchors.right: parent.right

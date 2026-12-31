@@ -1,10 +1,10 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Swiftify
+import Swift
 
 // the immersive player (FullscreenPlayerView): the cover's colours poured over
-// the window, what is playing, one of lyrics, the queue, the sleep timer or
-// Sound beside it, and the spectrum along the bottom. it is always dark, and
+// the window, what is playing, one of lyrics, the queue, the sleep timer,
+// Sound or the pitch beside it, and the spectrum along the bottom. it is always dark, and
 // while it is open the keys drive playback: space, ←/→ to seek, ↑/↓ for the
 // volume, and Esc to leave.
 FocusScope {
@@ -17,10 +17,13 @@ FocusScope {
 
     readonly property bool lyricsAvailable: Player.loadingLyrics || (Player.hasLyrics && Player.lyrics.count > 0)
     /// the switch's segments, in order; "" is the artwork alone
-    readonly property list<string> panels: ["", "lyrics", "queue", "sleep", "audio"]
+    readonly property list<string> panels: ["", "lyrics", "queue", "jam", "sleep", "audio", "pitch"]
 
     /// what the layout makes room for beside the artwork
     property string panel
+    /// what was last chosen, which the bar's pill shows at once, while the
+    /// panel may still be fading over to it
+    property string chosenPanel
     /// what the panel area shows: the panel, or the one still sliding away
     property string shownPanel
     property real panelOpacity: 1
@@ -37,15 +40,21 @@ FocusScope {
     readonly property real horizontalPadding: Math.max(28, Math.min(64, width * 0.05))
     readonly property real rowSpace: Math.min(1250, width - 2 * horizontalPadding)
     readonly property real gap: Math.max(32, Math.min(72, width * 0.055))
-    readonly property bool sideBySide: usesPanelLayout && rowSpace >= 900
+    /// wide enough for a panel beside the cover, whether or not one shows
+    readonly property bool roomBeside: rowSpace >= 900
+    readonly property bool sideBySide: usesPanelLayout && roomBeside
     readonly property bool panelOnly: usesPanelLayout && !sideBySide
-    readonly property real panelWidth: sideBySide ? Math.min(540, (rowSpace - gap) / 2) : rowSpace
-    readonly property real nowPlayingWidth: sideBySide ? Math.min(500, rowSpace - gap - panelWidth) : Math.min(620, rowSpace)
+    // the panel's size and place come from the room alone, not from whether a
+    // panel is chosen: a panel closing went on fading out at twice its width
+    // in the middle of the window, having leapt there
+    readonly property real panelWidth: roomBeside ? Math.min(540, (rowSpace - gap) / 2) : rowSpace
+    readonly property real nowPlayingBesideWidth: Math.min(500, rowSpace - gap - panelWidth)
+    readonly property real nowPlayingWidth: sideBySide ? nowPlayingBesideWidth : Math.min(620, rowSpace)
     readonly property real rowWidth: sideBySide ? nowPlayingWidth + gap + panelWidth : nowPlayingWidth
     readonly property real panelHeight: Math.min(520, immersiveLayout.contentHeight)
     // where the panel stands when shown, worked out from the panel layout
     // whether or not it is in use, so a panel sliding away keeps its track
-    readonly property real panelX: sideBySide ? (width - rowWidth) / 2 + nowPlayingWidth + gap
+    readonly property real panelX: roomBeside ? (width - nowPlayingBesideWidth - gap - panelWidth) / 2 + nowPlayingBesideWidth + gap
                                               : (width - panelWidth) / 2
     readonly property real panelSlide: Math.min(140, panelWidth * 0.3)
     /// the mac's traffic lights stay over the top-left corner
@@ -78,10 +87,17 @@ FocusScope {
         }
         pendingPanel = next
         pendingRemembers = remembers
+        chosenPanel = next
         swap.stop()
         enterPanel.stop()
         leavePanel.stop()
-        if (next.length > 0 && panel.length === 0) {
+        if (next.length > 0 && panel.length === 0 && shownPanel !== next && panelOpacity > 0.01) {
+            // another panel still fading out: it fades the rest of the way
+            // where it is, and the new one comes in after it, as a swap does,
+            // rather than taking its place while it can still be seen
+            commitPanel()
+            swap.start()
+        } else if (next.length > 0 && panel.length === 0) {
             commitPanel()
             if (shownPanel !== next) {
                 shownPanel = next
@@ -168,6 +184,7 @@ FocusScope {
     Component.onCompleted: {
         panel = resolvedPanel(Settings.immersivePlayerPanel)
         shownPanel = panel
+        chosenPanel = panel
         forceActiveFocus()
     }
 
@@ -271,13 +288,17 @@ FocusScope {
             indicatorColor: Qt.rgba(1, 1, 1, 0.92)
             contentColor: Qt.rgba(1, 1, 1, 0.86)
             selectedContentColor: "#141414"
-            currentIndex: root.panels.indexOf(root.panel)
+            currentIndex: root.panels.indexOf(root.chosenPanel)
+            expandOnHover: true
             segments: [
                 Segment { symbol: "image"; tooltip: qsTr("Artwork") },
                 Segment { symbol: "lyrics"; tooltip: qsTr("Lyrics"); enabled: root.lyricsAvailable },
                 Segment { symbol: "queue_music"; tooltip: qsTr("Playing Next") },
+                // a jam is spotify's, and plays spotify's songs
+                Segment { symbol: "groups"; tooltip: qsTr("Jam"); enabled: !Jellyfin.active },
                 Segment { symbol: "bedtime"; tooltip: qsTr("Sleep Timer") },
-                Segment { symbol: "tune"; tooltip: qsTr("Sound") }
+                Segment { symbol: "tune"; tooltip: qsTr("Sound") },
+                Segment { symbol: "piano"; tooltip: qsTr("Pitch") }
             ]
             onActivated: (index) => {
                 const next = root.panels[index]
@@ -317,6 +338,7 @@ FocusScope {
             animateLayout: root.layoutMoving
             scheme: root.scheme
             width: root.nowPlayingWidth
+            availableWidth: root.nowPlayingWidth
             x: (content.width - root.rowWidth) / 2
             anchors.verticalCenter: parent.verticalCenter
 
@@ -342,6 +364,8 @@ FocusScope {
                 case "queue": return queue
                 case "sleep": return sleep
                 case "audio": return sound
+                case "pitch": return pitch
+                case "jam": return jam
                 default: return null
                 }
             }
@@ -372,6 +396,18 @@ FocusScope {
     Component {
         id: sleep
         SleepTimerPanel {
+            scheme: root.scheme
+        }
+    }
+    Component {
+        id: jam
+        JamPanel {
+            scheme: root.scheme
+        }
+    }
+    Component {
+        id: pitch
+        PitchPanel {
             scheme: root.scheme
         }
     }

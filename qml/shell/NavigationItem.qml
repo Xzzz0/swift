@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Templates as T
-import Swiftify
+import Swift
 
 // a navigation drawer row: material 3's pill indicator behind the selected
 // one, opening from the middle and going wavy under the pointer, its
@@ -21,6 +21,8 @@ T.AbstractButton {
     property bool keepsShape: false
     property alias trailing: trailingSlot.data
     property int indent: 0
+    /// the drawer folded to a rail: the icon alone, its name in a tooltip
+    property bool iconOnly: false
 
     implicitHeight: 40
     hoverEnabled: true
@@ -90,7 +92,7 @@ T.AbstractButton {
     contentItem: Item {
         Row {
             anchors.left: parent.left
-            anchors.leftMargin: 16 + root.indent
+            anchors.leftMargin: root.iconOnly ? (parent.width - 24) / 2 : 16 + root.indent
             anchors.right: trailingSlot.left
             anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
@@ -136,6 +138,7 @@ T.AbstractButton {
             }
 
             StyledText {
+                visible: !root.iconOnly
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - 36
                 text: root.text
@@ -148,6 +151,7 @@ T.AbstractButton {
 
         Row {
             id: trailingSlot
+            visible: !root.iconOnly
             anchors.right: parent.right
             anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
@@ -157,5 +161,17 @@ T.AbstractButton {
 
     HoverHandler {
         cursorShape: Qt.PointingHandCursor
+    }
+
+    // beside the rail rather than over it
+    Loader {
+        anchors.fill: parent
+        active: root.iconOnly && root.hovered && root.text.length > 0
+        sourceComponent: StyledToolTip {
+            visible: true
+            x: parent.width + 8
+            y: Math.round((parent.height - height) / 2)
+            text: root.text
+        }
     }
 }
