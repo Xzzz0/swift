@@ -43,6 +43,7 @@ public:
     void play() override;
     void pause() override;
     void seek(quint32 positionMs) override;
+    void skipAhead(quint32 ms) override;
     void setVolume(float volume) override;
     float volume() const override;
     void setStreamQuality(int kbps) override;

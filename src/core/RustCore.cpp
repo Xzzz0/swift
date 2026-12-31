@@ -301,6 +301,7 @@ QCoro::Task<QString> RustCore::artistTopTracksJson(QString artistUri)
 void RustCore::play() { throwIfError(swift_core_play(m_core)); }
 void RustCore::pause() { throwIfError(swift_core_pause(m_core)); }
 void RustCore::seek(quint32 positionMs) { throwIfError(swift_core_seek(m_core, positionMs)); }
+void RustCore::skipAhead(quint32 ms) { throwIfError(swift_core_skip_ahead(m_core, ms)); }
 void RustCore::setVolume(float volume) { throwIfError(swift_core_set_volume(m_core, volume)); }
 float RustCore::volume() const { return swift_core_volume(m_core); }
 void RustCore::setStreamQuality(int kbps)

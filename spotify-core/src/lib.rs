@@ -123,6 +123,8 @@ struct PlayerSlot {
     player: Arc<Player>,
     gain: Arc<AtomicU64>,
     active: Arc<AtomicBool>,
+    /// what its output has queued, and where a skip_ahead is asked for
+    lead: OutputLead,
 }
 
 impl PlayerSlot {
@@ -319,13 +321,14 @@ impl SpotifyCore {
             Arc::clone(&self.timeline),
             Arc::clone(&self.local_playback_active),
             Arc::clone(&active),
-            lead,
+            lead.clone(),
             dsp,
         ));
         PlayerSlot {
             player,
             gain,
             active,
+            lead,
         }
     }
 
@@ -870,6 +873,23 @@ impl SpotifyCore {
         self.player()?.seek(position_ms);
         if let Ok(mut timeline) = self.timeline.lock() {
             timeline.observe_position(position_ms, None);
+        }
+        Ok(())
+    }
+
+    /// moves what is heard on by `ms` from audio already decoded, at once.
+    /// a seek would have librespot fetch five seconds past the new position
+    /// before it plays on: silence of varying length, where a scheduled start
+    /// must land on the millisecond. files and remote devices seek instead.
+    pub fn skip_ahead(&self, ms: u32) -> Result<(), String> {
+        if self.connect_in_charge() || self.local_active()? {
+            return self.seek(self.playback_position_ms().saturating_add(ms));
+        }
+        let (active, _) = self.player_slots()?;
+        active.lead.skip_ms(ms);
+        if let Ok(mut timeline) = self.timeline.lock() {
+            let heard = timeline.current_position_ms();
+            timeline.observe_position(heard.saturating_add(ms), None);
         }
         Ok(())
     }

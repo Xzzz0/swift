@@ -674,13 +674,19 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(rig.player.isLoading(), 3000);
         QTest::qWait(600);
         rig.core.log.clear();
+        // 250 ms of it heard by the time playing is reported: not passed over twice
+        rig.core.position = 250;
         rig.finishLoading();
-        QTRY_VERIFY(std::any_of(rig.core.log.cbegin(), rig.core.log.cend(),
-                                [](const QString &line) { return line.startsWith(QStringLiteral("seek ")); }));
-        const auto seek = std::find_if(rig.core.log.cbegin(), rig.core.log.cend(),
-                                       [](const QString &line) { return line.startsWith(QStringLiteral("seek ")); });
-        const int skippedMs = seek->mid(5).toInt();
-        QVERIFY2(skippedMs >= 600 && skippedMs < 1200, qPrintable(*seek));
+        const auto skipped = [&] {
+            return std::find_if(rig.core.log.cbegin(), rig.core.log.cend(),
+                                [](const QString &line) { return line.startsWith(QStringLiteral("skip ")); });
+        };
+        QTRY_VERIFY(skipped() != rig.core.log.cend());
+        const int skippedMs = skipped()->mid(5).toInt();
+        QVERIFY2(skippedMs >= 350 && skippedMs < 950, qPrintable(*skipped()));
+        // never a seek: librespot would wait to fetch seconds ahead first, in silence
+        QVERIFY(std::none_of(rig.core.log.cbegin(), rig.core.log.cend(),
+                             [](const QString &line) { return line.startsWith(QStringLiteral("seek ")); }));
     }
 
     void onlyTheScheduledSongIsMovedOn()
@@ -698,7 +704,9 @@ private slots:
         rig.settle();
         QVERIFY(rig.player.isPlaying());
         QVERIFY(std::none_of(rig.core.log.cbegin(), rig.core.log.cend(),
-                             [](const QString &line) { return line.startsWith(QStringLiteral("seek ")); }));
+                             [](const QString &line) {
+                                 return line.startsWith(QStringLiteral("seek ")) || line.startsWith(QStringLiteral("skip "));
+                             }));
 
         // and one started in place of the scheduled song before it sounded
         connect(&rig.player, &PlaybackController::scheduledStartDue, &rig.player, [&] {
@@ -718,7 +726,9 @@ private slots:
         QVERIFY(rig.player.isPlaying());
         QCOMPARE(rig.player.currentSong().name, queue[1].name);
         QVERIFY(std::none_of(rig.core.log.cbegin(), rig.core.log.cend(),
-                             [](const QString &line) { return line.startsWith(QStringLiteral("seek ")); }));
+                             [](const QString &line) {
+                                 return line.startsWith(QStringLiteral("seek ")) || line.startsWith(QStringLiteral("skip "));
+                             }));
     }
 
     void aScheduledStartFiresOnceAndClears()

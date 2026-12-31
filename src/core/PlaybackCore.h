@@ -58,6 +58,8 @@ public:
     virtual void play() = 0;
     virtual void pause() = 0;
     virtual void seek(quint32 positionMs) = 0;
+    /// moves what is heard on by `ms` at once; a core that can do no better seeks
+    virtual void skipAhead(quint32 ms) { seek(playbackPositionMs() + ms); }
     virtual void setVolume(float volume) = 0;
     virtual float volume() const = 0;
     virtual void setStreamQuality(int kbps) = 0;

@@ -120,6 +120,8 @@ bool swift_core_skip_remote(const SwiftCore *core, bool forward);
 char *swift_core_play(const SwiftCore *core);
 char *swift_core_pause(const SwiftCore *core);
 char *swift_core_seek(const SwiftCore *core, uint32_t position_ms);
+/* moves what is heard on by ms from audio already decoded, without a seek */
+char *swift_core_skip_ahead(const SwiftCore *core, uint32_t ms);
 char *swift_core_set_volume(const SwiftCore *core, float volume);
 char *swift_core_set_stream_quality(const SwiftCore *core, uint32_t kbps);
 /* keeps streamed songs in path (empty: none), up to limit_bytes; applies the

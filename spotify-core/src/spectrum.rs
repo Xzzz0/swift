@@ -242,6 +242,8 @@ impl OutputHealth {
 pub(crate) struct OutputLead {
     samples: Arc<AtomicU64>,
     rate: Arc<AtomicU64>,
+    /// samples the device is to pass over, unplayed (skip_ms)
+    skip: Arc<AtomicU64>,
 }
 
 impl OutputLead {
@@ -261,6 +263,18 @@ impl OutputLead {
 
     fn set_rate(&self, rate: u32) {
         self.rate.store(u64::from(rate), Ordering::Relaxed);
+    }
+
+    /// moves what is heard on by `ms` from audio already decoded: no seek,
+    /// so nothing waits for librespot to fetch five seconds ahead first
+    pub(crate) fn skip_ms(&self, ms: u32) {
+        let rate = self.rate.load(Ordering::Relaxed);
+        let samples = u64::from(ms) * rate / 1_000 * u64::from(NUM_CHANNELS);
+        self.skip.fetch_add(samples, Ordering::AcqRel);
+    }
+
+    fn take_skip(&self) -> usize {
+        self.skip.swap(0, Ordering::AcqRel) as usize
     }
 }
 
@@ -302,6 +316,8 @@ struct QueueState {
     /// chunks played out, for the writing thread to free: freeing them on
     /// the device's thread had it handing memory back to the system there
     spent: Vec<PlayedChunk>,
+    /// samples still to pass over, as the decoder hands them in
+    skip: usize,
 }
 
 impl PlayQueue {
@@ -330,6 +346,7 @@ impl PlayQueue {
         let mut state = self.state();
         let chunks = std::mem::take(&mut state.chunks);
         state.queued = 0;
+        state.skip = 0;
         self.lead.set_samples(0);
         drop(state);
         drop(chunks);
@@ -347,7 +364,27 @@ impl PlayQueue {
                 queued,
                 window,
                 spent,
+                skip,
             } = &mut *state;
+            *skip += self.lead.take_skip();
+            // played into nothing: the analysis still follows along
+            let mut passed = [0.0_f32; 512];
+            while *skip > 0 {
+                let Some(front) = chunks.front_mut() else {
+                    break;
+                };
+                let count = (*skip).min(passed.len());
+                let taken = front.fill(&mut passed[..count], window);
+                *skip -= taken;
+                *queued = queued.saturating_sub(taken);
+                if front.is_done()
+                    && let Some(played) = chunks.pop_front()
+                {
+                    spent.push(played);
+                } else if taken == 0 {
+                    break;
+                }
+            }
             while written < out.len() {
                 let Some(front) = chunks.front_mut() else {
                     break;
@@ -1523,6 +1560,42 @@ mod tests {
         );
         // one-shot: the flag is consumed, so ordinary playback resumes.
         assert!(!health.take_interrupt());
+    }
+
+    #[test]
+    fn a_skip_passes_over_decoded_audio_and_what_follows() {
+        // 1000 frames a second, stereo: a millisecond is two samples
+        let queue = PlayQueue::default();
+        queue.lead.set_rate(1_000);
+        let mut spent = Vec::new();
+        let counting = |from: usize, count: usize| PlayedChunk::Plain {
+            samples: (from..from + count).map(|sample| sample as f32).collect(),
+            position: 0,
+        };
+        queue.push(counting(0, 600), &mut spent);
+        queue.push(counting(600, 600), &mut spent);
+        // 500 ms: 1000 samples, past the first chunk into the second
+        queue.lead.skip_ms(500);
+        let mut out = [0.0_f32; 4];
+        queue.fill(&mut out);
+        assert_eq!(out, [1000.0, 1001.0, 1002.0, 1003.0]);
+        assert_eq!(queue.lead.ms(), (1200 - 1004) / 2);
+
+        // more than is queued: the rest goes once the decoder hands it in
+        queue.lead.skip_ms(150);
+        queue.fill(&mut out);
+        assert_eq!(out, [0.0; 4], "nothing left to play yet");
+        queue.push(counting(1200, 600), &mut spent);
+        queue.fill(&mut out);
+        assert_eq!(out, [1304.0, 1305.0, 1306.0, 1307.0]);
+
+        // a flush forgets a skip still owed
+        queue.lead.skip_ms(1_000);
+        queue.fill(&mut out);
+        queue.clear();
+        queue.push(counting(5000, 8), &mut spent);
+        queue.fill(&mut out);
+        assert_eq!(out, [5000.0, 5001.0, 5002.0, 5003.0]);
     }
 
     #[test]

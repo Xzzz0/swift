@@ -4089,9 +4089,10 @@ private slots:
 
         // the header with the cover sits above the rows: the line must still
         // be drawn on the row the pointer is over
+        // under load the rows are laid out a frame or two later
+        QTRY_VERIFY_WITH_TIMEOUT((rig.render(), songRowAt(list, 0) && songRowAt(list, 3)), 5000);
         QQuickItem *first = songRowAt(list, 0);
         QQuickItem *fourth = songRowAt(list, 3);
-        QVERIFY(first && fourth);
         const QPoint start = centre(first);
         QTest::mousePress(rig.window.get(), Qt::LeftButton, Qt::NoModifier, start);
         dragTo(start, centre(fourth, 0.8));
@@ -4106,9 +4107,8 @@ private slots:
 
         // scrolled by the wheel while held: the line and the drop follow the
         // rows now under the pointer
-        rig.render();
+        QTRY_VERIFY_WITH_TIMEOUT((rig.render(), songRowAt(list, 5) != nullptr), 5000);
         QQuickItem *held = songRowAt(list, 5);
-        QVERIFY(held);
         const QPoint grip = centre(held);
         QTest::mousePress(rig.window.get(), Qt::LeftButton, Qt::NoModifier, grip);
         const QPoint below = grip + QPoint(0, int(held->height() * 1.3));

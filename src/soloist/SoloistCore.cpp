@@ -722,6 +722,16 @@ void SoloistCore::pause()
     stopSoloist();
 }
 
+void SoloistCore::skipAhead(quint32 ms)
+{
+    if (m_localActive) {
+        m_fallback->skipAhead(ms);
+        return;
+    }
+    // soloist plays on its own process: a seek is all it takes
+    seek(playbackPositionMs() + ms);
+}
+
 void SoloistCore::seek(quint32 positionMs)
 {
     if (m_localActive) {

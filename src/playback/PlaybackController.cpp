@@ -1667,10 +1667,25 @@ void PlaybackController::alignScheduledStart()
     m_scheduledStartTarget = {};
     m_scheduledStartSong = 0;
     // a start that failed and was pressed again by hand much later is left alone
-    qCInfo(lcPlayer).noquote() << "scheduled start sounded" << lateMs << "ms late"
-                               << (lateMs > 0 && lateMs <= 30'000 ? "and moves on to catch up" : "and stays");
-    if (lateMs > 0 && lateMs <= 30'000) {
-        seek(int(lateMs));
+    if (lateMs <= 0 || lateMs > 30'000) {
+        qCInfo(lcPlayer).noquote() << "scheduled start sounded" << lateMs << "ms late and stays";
+        return;
+    }
+    // passed over in what is decoded already: a seek would wait for
+    // librespot to fetch seconds ahead, silence of a different length each
+    // time. what has played since it sounded is not passed over again
+    const quint32 heardMs = m_core->playbackPositionMs();
+    const qint64 skipMs = lateMs - heardMs;
+    qCInfo(lcPlayer).noquote() << "scheduled start sounded" << lateMs << "ms late," << heardMs
+                               << "ms heard: passing over" << skipMs << "ms";
+    if (skipMs <= 0) {
+        return;
+    }
+    try {
+        m_core->skipAhead(quint32(skipMs));
+        setLivePosition(quint32(lateMs));
+    } catch (const SpotifyError &error) {
+        qCWarning(lcPlayer).noquote() << "catching up on a scheduled start:" << error.message();
     }
 }
 

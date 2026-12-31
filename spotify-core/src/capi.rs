@@ -633,6 +633,7 @@ macro_rules! fallible_call {
 fallible_call!(swift_core_play() => |core| core.play());
 fallible_call!(swift_core_pause() => |core| core.pause());
 fallible_call!(swift_core_seek(position_ms: u32) => |core| core.seek(position_ms));
+fallible_call!(swift_core_skip_ahead(ms: u32) => |core| core.skip_ahead(ms));
 fallible_call!(swift_core_set_volume(volume: f32) => |core| core.set_volume(volume));
 fallible_call!(swift_core_set_stream_quality(kbps: u32) => |core| core.set_stream_quality(kbps));
 /// keeps streamed songs in `path`, up to `limit_bytes`; an empty path keeps

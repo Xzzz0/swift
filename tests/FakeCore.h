@@ -134,6 +134,11 @@ public:
         log << QStringLiteral("pause");
         sounding = false;
     }
+    void skipAhead(quint32 ms) override
+    {
+        log << QStringLiteral("skip %1").arg(ms);
+        position += ms;
+    }
     void seek(quint32 positionMs) override
     {
         log << QStringLiteral("seek %1").arg(positionMs);
