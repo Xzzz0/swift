@@ -559,5 +559,7 @@
   "Schedule Start": "Запланировать запуск",
   "Swift has to stay open and the computer awake": "Swift должен оставаться открытым, а компьютер — не спать",
   "plays “%1” from the top": "воспроизведёт «%1» с начала",
-  "pick a playlist to start": "выберите плейлист для запуска"
+  "pick a playlist to start": "выберите плейлист для запуска",
+  "Also for your own files and Jellyfin": "Также для своих файлов и Jellyfin",
+  "off, the titles of music only you have stay on this computer": "если выключено, названия музыки, которая есть только у вас, остаются на этом компьютере"
 }

@@ -3612,6 +3612,37 @@ private slots:
         QTRY_VERIFY(!itemsNamed(player.get(), QStringLiteral("jamActive")).first()->isVisible());
     }
 
+    void aLogoutLeavesNothingOfTheJamBehind()
+    {
+        Rig rig;
+        rig.jam.start();
+        Rig::settle();
+        auto call = rig.core.take(QStringLiteral("jam"));
+        QVERIFY(call);
+        call->succeed(QStringLiteral(R"(200
+{"session_id":"s1","join_session_token":"CODE123456","is_session_owner":true,"hostActiveDeviceId":"host1",
+ "session_members":[{"id":"u1","display_name":"Me","is_current_user":true}]})"));
+        Rig::settle();
+        QVERIFY(rig.jam.isActive());
+        Song song;
+        song.uri = QStringLiteral("spotify:track:7tqhbajSfrz2F7E1Z75ASX");
+        rig.jam.addSong(song);
+        Rig::settle();
+        call = rig.core.take(QStringLiteral("jam"));
+        QVERIFY(call);
+        call->succeed(QStringLiteral("200\nme-device"));
+        Rig::settle();
+        while (rig.core.take(QStringLiteral("jam"))) {
+        }
+
+        rig.session.logOut();
+        Rig::settle();
+        QVERIFY(!rig.jam.isActive());
+        QVERIFY(!rig.jam.isChecked());
+        QCOMPARE(rig.jam.members()->count(), 0);
+        QVERIFY(rig.jam.error().isEmpty());
+    }
+
     /// the panel bar's glyphs unfold to show their names under the pointer
     void theImmersiveBarUnfoldsNamesOnHover()
     {

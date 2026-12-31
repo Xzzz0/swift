@@ -69,7 +69,11 @@ public:
         int status = 200;
         QByteArray body;
         QByteArray type = "application/json";
+        QByteArray location;
     };
+
+    /// set: the server info answers with a redirect here, as a hijacked one would
+    QString redirectTo;
 
     /// served under this, as behind a reverse proxy: "/jellyfin"
     QString basePath;
@@ -188,6 +192,7 @@ private:
 
             const Response response = answer(request);
             socket->write("HTTP/1.1 " + QByteArray::number(response.status) + " X\r\nContent-Type: " + response.type
+                          + (response.location.isEmpty() ? QByteArray() : "\r\nLocation: " + response.location)
                           + "\r\nContent-Length: " + QByteArray::number(response.body.size()) + "\r\n\r\n" + response.body);
         }
         socket->setProperty("buffer", buffer);
@@ -302,6 +307,9 @@ private:
                                  {QStringLiteral("User"),
                                   QJsonObject {{QStringLiteral("Id"), userId}, {QStringLiteral("Name"), userName}}}};
 
+        if (path == QLatin1StringView("/System/Info/Public") && !redirectTo.isEmpty()) {
+            return {302, {}, "text/plain", redirectTo.toUtf8()};
+        }
         if (path == QLatin1StringView("/System/Info/Public")) {
             return json({{QStringLiteral("Id"), QStringLiteral("server1")}, {QStringLiteral("Version"), QStringLiteral("10.11.11")}});
         }

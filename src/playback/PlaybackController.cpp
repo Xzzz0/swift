@@ -1411,7 +1411,9 @@ QCoro::Task<> PlaybackController::runLoadLyrics(Song song, CancelToken token)
 
     // what is shown now is timed line by line at best: the words may be timed
     // online, and take its place when they are
+    // a file of one's own or jellyfin's only when asked: its title may be private
     if ((!m_lyrics || !m_lyrics->wordSynchronized) && m_settings->onlineWordLyrics()
+        && (!song.playsAsFile() || m_settings->onlineWordLyricsForFiles())
         && song.uri != QLatin1StringView(kLoadingTestUri)) {
         std::optional<Lyrics> online = co_await OnlineLyrics::wordByWord(song.artists, song.name, song.durationMs);
         if (isCancelled(token) || !isCurrent(song)) {
@@ -1665,6 +1667,8 @@ void PlaybackController::alignScheduledStart()
     m_scheduledStartTarget = {};
     m_scheduledStartSong = 0;
     // a start that failed and was pressed again by hand much later is left alone
+    qCInfo(lcPlayer).noquote() << "scheduled start sounded" << lateMs << "ms late"
+                               << (lateMs > 0 && lateMs <= 30'000 ? "and moves on to catch up" : "and stays");
     if (lateMs > 0 && lateMs <= 30'000) {
         seek(int(lateMs));
     }

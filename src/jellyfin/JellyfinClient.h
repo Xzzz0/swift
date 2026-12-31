@@ -36,6 +36,11 @@ public:
     QFile file;
     QPointer<QNetworkReply> reply;
     bool writeFailed = false;
+    /// written so far, and where the download is cut off: a broken or
+    /// hostile server could otherwise fill the disk
+    qint64 written = 0;
+    qint64 largest = 0;
+    bool tooLarge = false;
     /// given up on purpose (another song was wanted), not by the network
     bool withdrawn = false;
 
@@ -130,6 +135,8 @@ public:
     void setCacheDirectory(const QString &directory) { m_cacheDirectory = directory; }
     /// in place of the song cache setting, for tests
     void setCacheLimitBytes(qint64 bytes) { m_cacheLimitBytes = bytes; }
+    /// the most one song may take on disk, for tests
+    void setLargestSongBytes(qint64 bytes) { m_largestSongBytes = bytes; }
     /// how often the server is asked whether a quick connect code was approved
     void setQuickConnectIntervalMs(int ms) { m_quickConnectIntervalMs = ms; }
 
@@ -188,6 +195,8 @@ private:
 
     QString m_cacheDirectory;
     qint64 m_cacheLimitBytes = -1;
+    // longer than any album as lossless 24-bit; a bigger cache setting allows more
+    qint64 m_largestSongBytes = 4'000'000'000;
     QHash<QString, std::shared_ptr<JellyfinDownload>> m_downloads;
     QString m_lastServed;
 

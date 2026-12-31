@@ -1513,9 +1513,10 @@ async fn monitor_player_events(
                 timeline.observe_position(position_ms, Some(false));
             }
             PlayerEvent::Seeked { position_ms, .. } => {
+                // what was queued before the seek is dropped (seek asks the
+                // sink to flush), so the new position is heard at once: held
+                // for the old queue, the shown time ran half a second behind
                 timeline.observe_position(position_ms, None);
-                // a seek leaves what was queued before it to play out
-                timeline.hold(lead.ms());
             }
             PlayerEvent::TrackChanged { audio_item } => {
                 timeline.duration_ms = audio_item.duration_ms;

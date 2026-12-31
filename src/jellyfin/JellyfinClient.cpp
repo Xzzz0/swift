@@ -516,12 +516,25 @@ std::shared_ptr<JellyfinDownload> JellyfinClient::startDownload(const QString &i
     QDir().mkpath(m_cacheDirectory);
     download->file.setFileName(m_cacheDirectory + u'/' + id + kPartSuffix);
     download->writeFailed = !download->file.open(QIODevice::WriteOnly | QIODevice::Truncate);
+    download->largest = qMax(m_largestSongBytes, m_cacheLimitBytes >= 0 ? m_cacheLimitBytes
+                                                                         : qint64(m_settings->songCacheMegabytes()) * 1000 * 1000);
     QNetworkReply *reply = m_network->get(m_api.streamRequest(id, m_accessToken));
     download->reply = reply;
+    // announced too big: not a byte of it is written
+    connect(reply, &QNetworkReply::metaDataChanged, download.get(), [raw = download.get()] {
+        if (raw->reply->header(QNetworkRequest::ContentLengthHeader).toLongLong() > raw->largest) {
+            raw->tooLarge = true;
+            raw->reply->abort();
+        }
+    });
     // written as it arrives: a lossless song is not held in memory whole
     connect(reply, &QNetworkReply::readyRead, download.get(), [raw = download.get()] {
         const QByteArray chunk = raw->reply->readAll();
-        if (!raw->writeFailed && raw->file.write(chunk) != chunk.size()) {
+        raw->written += chunk.size();
+        if (raw->written > raw->largest) {
+            raw->tooLarge = true;
+            raw->reply->abort();
+        } else if (!raw->writeFailed && raw->file.write(chunk) != chunk.size()) {
             raw->writeFailed = true;
             raw->reply->abort();
         }
@@ -537,14 +550,16 @@ void JellyfinClient::finishDownload(const std::shared_ptr<JellyfinDownload> &dow
     QNetworkReply *reply = download->reply;
     reply->deleteLater();
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const bool complete = reply->error() == QNetworkReply::NoError && status >= 200 && status < 300;
+    const bool complete = !download->tooLarge && reply->error() == QNetworkReply::NoError && status >= 200 && status < 300;
     if (complete && !download->writeFailed) {
         const QByteArray rest = reply->readAll();
-        download->writeFailed = download->file.write(rest) != rest.size() || !download->file.flush();
+        download->tooLarge = download->written + rest.size() > download->largest;
+        download->writeFailed = !download->tooLarge
+            && (download->file.write(rest) != rest.size() || !download->file.flush());
     }
     download->file.close();
 
-    if (complete && !download->writeFailed) {
+    if (complete && !download->writeFailed && !download->tooLarge) {
         const QString path = m_cacheDirectory + u'/' + download->id + u'.'
             + extensionFor(reply->header(QNetworkRequest::ContentTypeHeader).toString());
         QFile::remove(path);
@@ -557,7 +572,11 @@ void JellyfinClient::finishDownload(const std::shared_ptr<JellyfinDownload> &dow
         download->writeFailed = true;
     }
     download->file.remove();
-    if (download->writeFailed) {
+    if (download->tooLarge) {
+        emit download->finished({}, int(SpotifyError::Kind::InvalidResponse),
+                                QStringLiteral("The song from Jellyfin is bigger than %1 MB, so Swift stopped loading it.")
+                                    .arg(download->largest / 1000 / 1000));
+    } else if (download->writeFailed) {
         emit download->finished({}, int(SpotifyError::Kind::RequestFailed),
                                 QStringLiteral("Could not keep the song from Jellyfin: no room left on this device?"));
     } else if (download->withdrawn) {

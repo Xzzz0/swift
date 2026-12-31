@@ -3,6 +3,7 @@
 #include "spotify/SpotifyError.h"
 
 #include <QCoreApplication>
+#include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkAccessManager>
@@ -38,6 +39,19 @@ SpotifyError notJellyfin(const QUrl &server)
                 .arg(server.toString(QUrl::RemoveUserInfo | QUrl::RemoveQuery | QUrl::RemoveFragment))};
 }
 
+/// a host only reachable at home, where jellyfin's own plain-http port is
+/// the usual address; anything else may be reached over the internet
+bool isHomeHost(const QString &host)
+{
+    const QHostAddress address(host);
+    if (!address.isNull()) {
+        return address.isLoopback() || address.isPrivateUse() || address.isLinkLocal();
+    }
+    const QString name = host.toLower();
+    return !name.contains(u'.') || name.endsWith(QLatin1StringView(".local")) || name.endsWith(QLatin1StringView(".lan"))
+        || name.endsWith(QLatin1StringView(".home.arpa")) || name.endsWith(QLatin1StringView(".internal"));
+}
+
 /// an item's id, or another's it names
 QString idIn(const QJsonObject &object, QLatin1StringView key)
 {
@@ -64,12 +78,16 @@ QUrl JellyfinApi::serverAddress(const QString &typed)
         return {};
     }
     static const QRegularExpression scheme(QStringLiteral("^[A-Za-z][A-Za-z0-9+.-]*://"));
-    if (!scheme.match(address).hasMatch()) {
-        // jellyfin's own port speaks plain http; a server that only takes
-        // https says so with a redirect, which findServer follows
+    const bool typedScheme = scheme.match(address).hasMatch();
+    if (!typedScheme) {
         address.prepend(QStringLiteral("http://"));
     }
     QUrl url(address, QUrl::TolerantMode);
+    // jellyfin's own port speaks plain http, fine at home; a server out on
+    // the internet gets the password only encrypted unless http is typed
+    if (!typedScheme && url.isValid() && !isHomeHost(url.host())) {
+        url.setScheme(QStringLiteral("https"));
+    }
     if (!url.isValid() || url.host().isEmpty()
         || (url.scheme() != QLatin1StringView("http") && url.scheme() != QLatin1StringView("https"))) {
         return {};
@@ -360,7 +378,13 @@ QCoro::Task<QUrl> JellyfinApi::findServer(QUrl server)
         || !info.value(QLatin1StringView("Version")).isString()) {
         throw notJellyfin(server);
     }
-    // where a redirect led is where the server is: http to https, mostly
+    // where a redirect led is where the server is: http to https, mostly.
+    // never another host, though: the password would go wherever it says
+    if (answeredAt.isValid() && answeredAt.host().compare(server.host(), Qt::CaseInsensitive) != 0) {
+        throw SpotifyError(SpotifyError::Kind::InvalidUrl,
+                           QStringLiteral("%1 sends Swift on to %2. If that is your server, enter its address.")
+                               .arg(server.host(), answeredAt.host()));
+    }
     if (answeredAt.isValid() && answeredAt.path().endsWith(infoPath)) {
         QString path = answeredAt.path();
         path.chop(infoPath.size());

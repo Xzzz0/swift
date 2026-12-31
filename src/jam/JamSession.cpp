@@ -106,7 +106,20 @@ JamSession::JamSession(SpotifySession *session, QObject *parent)
         } else {
             m_refresh.cancel();
             m_poll.stop();
+            // a reconnect may come back as another device
+            m_deviceId.clear();
         }
+    });
+    // another account may sign in next: nothing of this one's jam stays
+    connect(m_session, &SpotifySession::loggedOut, this, [this] {
+        m_refresh.cancel();
+        m_poll.stop();
+        m_deviceId.clear();
+        m_songs.clear();
+        setError({});
+        forgetSession();
+        m_checked = false;
+        emit changed();
     });
     if (m_session->isSpotifyConnected()) {
         reschedule();

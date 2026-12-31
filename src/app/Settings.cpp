@@ -165,6 +165,7 @@ void Settings::load()
     }
     m_lyricsFolder = stored<QString>(m_store, "lyricsFolder", m_lyricsFolder).trimmed();
     m_onlineWordLyrics = stored<bool>(m_store, "onlineWordLyrics", m_onlineWordLyrics);
+    m_onlineWordLyricsForFiles = stored<bool>(m_store, "onlineWordLyricsForFiles", m_onlineWordLyricsForFiles);
     m_showWindowControls = stored<bool>(m_store, "showWindowControls", m_showWindowControls);
     m_windowControlsOnRight = stored<bool>(m_store, "windowControlsOnRight", m_windowControlsOnRight);
     m_nativeTitleBar = stored<bool>(m_store, "nativeTitleBar", m_nativeTitleBar);
@@ -495,6 +496,16 @@ void Settings::setOnlineWordLyrics(bool value)
     m_onlineWordLyrics = value;
     m_store.setValue(QStringLiteral("onlineWordLyrics"), value);
     emit onlineWordLyricsChanged();
+}
+
+void Settings::setOnlineWordLyricsForFiles(bool value)
+{
+    if (m_onlineWordLyricsForFiles == value) {
+        return;
+    }
+    m_onlineWordLyricsForFiles = value;
+    m_store.setValue(QStringLiteral("onlineWordLyricsForFiles"), value);
+    emit onlineWordLyricsForFilesChanged();
 }
 
 void Settings::setShowWindowControls(bool value)

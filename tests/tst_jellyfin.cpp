@@ -153,7 +153,14 @@ private slots:
         QTest::addColumn<QString>("address");
         QTest::newRow("plain") << "http://192.168.1.10:8096" << "http://192.168.1.10:8096";
         QTest::newRow("no scheme") << "nas:8096" << "http://nas:8096";
-        QTest::newRow("no scheme, no port") << "jellyfin.example.org" << "http://jellyfin.example.org";
+        // out on the internet the password goes encrypted, at home jellyfin's own port is plain
+        QTest::newRow("no scheme, no port") << "jellyfin.example.org" << "https://jellyfin.example.org";
+        QTest::newRow("no scheme, public with port") << "music.example.org:8920" << "https://music.example.org:8920";
+        QTest::newRow("no scheme, public address") << "203.0.113.7:8096" << "https://203.0.113.7:8096";
+        QTest::newRow("no scheme, home address") << "192.168.1.10:8096" << "http://192.168.1.10:8096";
+        QTest::newRow("no scheme, local name") << "nas.local:8096" << "http://nas.local:8096";
+        QTest::newRow("no scheme, loopback") << "localhost:8096" << "http://localhost:8096";
+        QTest::newRow("typed http stays") << "http://jellyfin.example.org" << "http://jellyfin.example.org";
         QTest::newRow("from the browser") << "http://192.168.1.10:8096/web/#/home" << "http://192.168.1.10:8096";
         QTest::newRow("from the browser, index") << "http://nas:8096/web/index.html#!/music.html?topParentId=7" << "http://nas:8096";
         QTest::newRow("base path") << "https://host/jellyfin/web/index.html#/home" << "https://host/jellyfin";
@@ -172,6 +179,22 @@ private slots:
         QFETCH(QString, typed);
         QFETCH(QString, address);
         QCOMPARE(JellyfinApi::serverAddress(typed).toString(), address);
+    }
+
+    void aRedirectToAnotherHostGetsNoPassword()
+    {
+        FakeJellyfin elsewhere;
+        FakeJellyfin server;
+        // same machine, another name: to the client it is someone else
+        server.redirectTo = QStringLiteral("http://localhost:%1/System/Info/Public").arg(elsewhere.serverPort());
+        QNetworkAccessManager network;
+        JellyfinApi api(&network);
+        const auto login = wait(api.signIn(JellyfinApi::serverAddress(server.address()), server.userName, server.password));
+        QVERIFY(!login.value);
+        QVERIFY2(login.error.contains(QStringLiteral("sends Swift on to localhost")), qPrintable(login.error));
+        for (const QString &line : std::as_const(elsewhere.log)) {
+            QVERIFY2(!line.contains(QStringLiteral("AuthenticateByName")), "the password went to the other host");
+        }
     }
 
     void aPasswordSignsInAndWrongOnesSayWhy()
@@ -720,6 +743,24 @@ private slots:
         QTRY_VERIFY(!app.store.items.contains(CredentialStore::Account::Jellyfin));
         // and the server was told to forget the token
         QTRY_COMPARE(app.server.token, QStringLiteral("revoked"));
+    }
+
+    void aSongBiggerThanAnyIsNotKept()
+    {
+        App app;
+        app.server.tracks[0].audio = QByteArray(300'000, 'x');
+        app.jellyfin.setCacheLimitBytes(100'000);
+        app.jellyfin.setLargestSongBytes(200'000);
+        app.signIn();
+        QTRY_VERIFY(app.jellyfin.isConnected());
+        const auto path = wait(app.jellyfin.fileFor(app.song(0)));
+        QVERIFY(!path.value);
+        QVERIFY2(path.error.contains(QStringLiteral("bigger than 0 MB")), qPrintable(path.error));
+        QVERIFY(QDir(app.jellyfin.cacheDirectory()).entryList(QDir::Files).isEmpty());
+        // one that fits still plays
+        app.server.tracks[1].audio = QByteArray(150'000, 'x');
+        const auto fits = wait(app.jellyfin.fileFor(app.song(1)));
+        QVERIFY2(fits.value, qPrintable(fits.error));
     }
 
     void quickConnectShowsACodeAndSignsInOnceItIsApproved()

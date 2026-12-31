@@ -105,6 +105,19 @@ QCoro::Task<std::optional<QByteArray>> readItem(const QString &service, const QS
     co_return job.binaryData();
 }
 
+/// deletes the item under service; none there is fine
+QCoro::Task<> deleteItem(const QString &service, const QString &key)
+{
+    QKeychain::DeletePasswordJob job(service);
+    job.setAutoDelete(false);
+    job.setKey(key);
+    job.start();
+    co_await qCoro(&job, &QKeychain::Job::finished);
+    if (job.error() != QKeychain::NoError && job.error() != QKeychain::EntryNotFound) {
+        throw storeError(QStringLiteral("delete"), job.errorString());
+    }
+}
+
 } // namespace
 
 QCoro::Task<std::optional<StoredCredentials>> KeychainCredentialStore::load(Account account)
@@ -121,11 +134,8 @@ QCoro::Task<std::optional<StoredCredentials>> KeychainCredentialStore::load(Acco
             co_return std::nullopt;
         }
         co_await save(account, *legacy);
-        QKeychain::DeletePasswordJob remove(legacyService());
-        remove.setAutoDelete(false);
-        remove.setKey(accountName(account));
-        remove.start();
-        co_await qCoro(&remove, &QKeychain::Job::finished);
+        // a copy left behind is removed again on logout, which deletes both names
+        co_await deleteItem(legacyService(), accountName(account));
         co_return legacy;
     }
     const auto credentials = StoredCredentials::fromJson(*data);
@@ -150,14 +160,9 @@ QCoro::Task<> KeychainCredentialStore::save(Account account, StoredCredentials c
 
 QCoro::Task<> KeychainCredentialStore::remove(Account account)
 {
-    QKeychain::DeletePasswordJob job(service());
-    job.setAutoDelete(false);
-    job.setKey(accountName(account));
-    job.start();
-    co_await qCoro(&job, &QKeychain::Job::finished);
-    if (job.error() != QKeychain::NoError && job.error() != QKeychain::EntryNotFound) {
-        throw storeError(QStringLiteral("delete"), job.errorString());
-    }
+    co_await deleteItem(service(), accountName(account));
+    // else load() would find the login saved before the rename and move it back
+    co_await deleteItem(legacyService(), accountName(account));
 }
 
 QCoro::Task<std::optional<StoredCredentials>> MemoryCredentialStore::load(Account account)

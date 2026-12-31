@@ -403,6 +403,15 @@ Item {
                     text: qsTr("looks up lyrics where each word lights up as it is sung (from NetEase), sending the song's ")
                           + qsTr("title and artist. a word-by-word .lrc of your own comes first; without either, lines light up whole")
                 }
+                ConfigSwitch {
+                    text: qsTr("Also for your own files and Jellyfin")
+                    enabled: Settings.onlineWordLyrics
+                    checked: Settings.onlineWordLyricsForFiles
+                    onToggledTo: (checked) => Settings.onlineWordLyricsForFiles = checked
+                }
+                NoteText {
+                    text: qsTr("off, the titles of music only you have stay on this computer")
+                }
 
                 NoteText {
                     text: qsTr("when spotify has no lyrics for a song, they come from an .lrc file in this folder, ")
